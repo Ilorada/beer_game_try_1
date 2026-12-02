@@ -312,6 +312,16 @@ details.panel > summary { cursor: pointer; list-style-position: outside; margin-
 #bg-pill { position: fixed; left: 16px; bottom: 16px; z-index: 35; background: var(--surface); box-shadow: var(--shadow); border-radius: 99px; padding: 8px 10px 8px 16px; display: flex; gap: 10px; align-items: center; font-size: 14px; font-weight: 700; color: var(--teal-deep); border: 2px solid var(--teal-soft); }
 #bg-pill .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--teal); animation: twinkle 1s ease-in-out infinite alternate; }
 @media (max-width: 720px) { #bg-pill { bottom: 84px; left: 10px; right: 10px; justify-content: space-between; } }
+.pb-data { background: var(--bg); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.pb-data-title { font: 600 13px var(--font-display); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+#pb-statement { font-size: 17px; line-height: 1.6; display: flex; flex-direction: column; gap: 10px; }
+#pb-statement p { margin: 0; white-space: pre-wrap; }
+.pb-table-wrap { overflow-x: auto; }
+.pb-table { border-collapse: collapse; font-variant-numeric: tabular-nums; background: var(--surface); border-radius: 10px; overflow: hidden; }
+.pb-table th, .pb-table td { padding: 6px 12px; border: 1px solid var(--line); text-align: center; white-space: nowrap; }
+.pb-table th, .pb-table td:first-child { font-weight: 700; background: var(--teal-soft); color: var(--teal-deep); }
+.pb-q { display: flex; gap: 10px; align-items: flex-start; font-weight: 700; }
+.pb-num { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--orange); color: #fff; font: 600 14px var(--font-display); }
 .pb-part { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--bg); }
 .pb-part.ok { background: var(--good-soft); } .pb-part.ko { background: var(--bad-soft); }
 .pb-part .pb-ans { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -731,7 +741,7 @@ dialog .row { justify-content: flex-end; margin-top: 16px; }
       <div class="progress"><div id="pb-bar"></div></div>
       <article class="qcard c-orange" id="pb-card">
         <div class="qhead" id="pb-meta"></div>
-        <p class="qtext" id="pb-statement"></p>
+        <div class="pb-data"><span class="pb-data-title">Données du problème</span><div id="pb-statement"></div></div>
         <div id="pb-parts" class="stack"></div>
       </article>
       <div class="quiz-nav"><span class="hint" id="pb-hint">Tape seulement le nombre (ex. 1.125 ou 1,125). Pas besoin de rédiger.</span><button type="button" class="primary" id="pb-next">Valider</button></div>
@@ -1888,13 +1898,14 @@ function problemPrompt(chunk, name) {
   return [
     "Voici des « problèmes types » (exercices de calcul) d'un cours de supply chain et gestion des opérations, donnés par un professeur.",
     "Pour CHAQUE problème du texte :",
-    "- recopie l'énoncé MOT POUR MOT dans sa langue d'origine (avec toutes les données chiffrées, tableaux recopiés ligne par ligne) ;",
-    "- découpe-le en sous-questions dont la réponse est UN SEUL NOMBRE (pas de rédaction) ; si l'énoncé pose plusieurs questions (a, b, c…), garde-les dans l'ordre ;",
+    "- « statement » : la mise en situation et les données recopiées MOT POUR MOT dans leur langue d'origine, SANS les questions (elles vont dans « parts ») ; recopie chaque tableau en Markdown, une ligne par ligne du tableau, ex. « | Month | Jan | Feb | » puis « | Sales | 20 | 21 | » ;",
+    "- découpe en sous-questions dont la réponse est UN SEUL NOMBRE (pas de rédaction), dans l'ordre ; ignore les questions impossibles à noter par un nombre ou un choix (tracer un graphique, commenter…) ;",
+    "- « prompt » : la sous-question en ANGLAIS (comme l'énoncé), courte, en gardant la numérotation du professeur au début, ex. « (b)(i) Naive method: January forecast » ;",
     "- pour une sous-question qui n'a pas de réponse chiffrée (choix d'une option, oui/non…), donne-la en QCM : « kind » = \"choice\", 2 à 4 « choices » et l'indice « answerIndex » ;",
     "- si le corrigé du professeur est dans le texte, utilise SES résultats (« solutionGiven »: true) ; sinon résous toi-même avec rigueur, en refaisant chaque calcul (« solutionGiven »: false) ;",
     "- « answer » : la valeur numérique exacte, sans unité ni séparateur de milliers (ex. 1.125) ; « unit » : l'unité à afficher (\"$\", \"unités\", \"%\", \"jours\"…) ou \"\" ; « tolerance » : l'écart accepté (ex. 0.01 pour un résultat arrondi au centième) ;",
     "- « distractors » : 3 valeurs fausses mais plausibles (erreurs fréquentes des étudiants), différentes de la réponse ;",
-    "- « solution » : la résolution en français, étape par étape, courte (formule utilisée, puis calcul) ;",
+    "- « solution » : la résolution en anglais, étape par étape, courte (formule utilisée, puis calcul) ;",
     "- « page » : le numéro du repère « [[Page N]] » qui précède l'énoncé (null s'il n'y en a pas).",
     "N'invente aucun problème. Ignore ce qui n'est pas un exercice (consignes générales, cours).",
     'Réponds uniquement avec un objet JSON : {"problems":[{"title":"…","statement":"…","page":1,"parts":[{"prompt":"…","kind":"number","answer":0,"unit":"","tolerance":0.01,"distractors":[0,0,0],"choices":[],"answerIndex":0,"solution":"…","solutionGiven":false}]}]}',
@@ -2075,6 +2086,7 @@ $("#pb-list").addEventListener("click", async (e) => {
 let pb = null, pbTimer = null;
 $("#pb-start").addEventListener("submit", (e) => { e.preventDefault(); startProblems({ themeId: $("#pb-theme").value }); });
 function startProblems({ themeId = "", docId = "" }) {
+  if (!langChecked) startBgFill();
   let list = [];
   for (const d of S.problems) if ((!docId || d.id === docId) && (!themeId || d.themeId === themeId)) for (const it of d.items) list.push({ doc: d, it });
   if (!list.length) return toast("Aucun problème pour cette sélection.", true);
@@ -2102,18 +2114,46 @@ function partChoices(pt) {
   if (!pb.kinds["opts-" + pt.id]) pb.kinds["opts-" + pt.id] = shuffle([pt.answer, ...pt.distractors.filter((d) => !numOk(String(d), pt)).slice(0, 3)]);
   return pb.kinds["opts-" + pt.id].map((v) => ({ label: `${fmtNum(v)}${pt.unit ? " " + pt.unit : ""}`, value: v }));
 }
+function statementHTML(text) {
+  const lines = String(text).replace(/\r/g, "").split("\n");
+  const out = [];
+  let para = [];
+  const flush = () => { if (para.join("").trim()) out.push(`<p>${esc(para.join("\n").trim())}</p>`); para = []; };
+  const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+  const toks = (l) => l.trim().split(/\s+/);
+  const table = (rows) => `<div class="pb-table-wrap"><table class="pb-table">${rows.map((r, i) => `<tr>${r.map((c) => (i === 0 ? `<th>${esc(c)}</th>` : `<td>${esc(c)}</td>`)).join("")}</tr>`).join("")}</table></div>`;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^\s*\|.*\|\s*$/.test(l)) { // tableau Markdown
+      flush();
+      const rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { if (!/^\s*\|[\s:|-]+\|\s*$/.test(lines[i])) rows.push(cells(lines[i])); i++; }
+      i--; out.push(table(rows)); continue;
+    }
+    // Lignes alignées : même nombre de mots (au moins 5) et beaucoup de nombres sur la 2e ligne.
+    const t = toks(l), n = lines[i + 1] ? toks(lines[i + 1]) : [];
+    if (t.length >= 5 && n.length === t.length && n.filter((x) => /^[-$€]?[\d.,]+%?$/.test(x)).length >= t.length - 2) {
+      flush();
+      const rows = [t];
+      while (i + 1 < lines.length && toks(lines[i + 1]).length === t.length) { rows.push(toks(lines[i + 1])); i++; }
+      out.push(table(rows)); continue;
+    }
+    if (!l.trim()) flush(); else para.push(l);
+  }
+  flush();
+  return out.join("");
+}
 function renderProblem() {
   clearInterval(pbTimer);
   const { doc, it } = pb.list[pb.idx];
   pb.checked = false; pb.answers = {};
   $("#pb-label").textContent = `Problème ${pb.idx + 1} sur ${pb.list.length}`;
   $("#pb-bar").style.width = `${(pb.idx / pb.list.length) * 100}%`;
-  $("#pb-meta").innerHTML = `${themePill(doc.themeId)}<span class="pill amber">Problème type « ${esc(doc.name)} »${it.page ? `, p. ${it.page}` : ""}</span>${it.title ? `<span class="pill plain">${esc(it.title)}</span>` : ""}`;
-  $("#pb-statement").textContent = it.statement;
+  $("#pb-meta").innerHTML = `${themePill(doc.themeId)}<span class="pill amber">Problème type « ${esc(doc.name)} »${it.page ? `, p. ${it.page}` : ""}</span>`;
+  $("#pb-statement").innerHTML = statementHTML(it.statement);
   $("#pb-parts").innerHTML = it.parts.map((pt, k) => {
     const mode = partMode(pt);
-    const label = it.parts.length > 1 ? `${String.fromCharCode(97 + k)}) ` : "";
-    return `<div class="pb-part" data-part="${pt.id}"><strong>${label}${esc(pt.prompt)}</strong>
+    return `<div class="pb-part" data-part="${pt.id}"><div class="pb-q"><span class="pb-num">${k + 1}</span><span>${esc(pt.prompt)}</span></div>
       ${mode === "choice"
         ? `<div class="choices">${partChoices(pt).map((c, i) => `<button type="button" class="choice" data-pbchoice="${i}"><span class="key">${LETTERS[i]}</span><span>${esc(c.label)}</span></button>`).join("")}</div>`
         : `<div class="pb-ans"><input type="text" inputmode="decimal" class="pb-in" aria-label="Ta réponse" autocomplete="off" placeholder="Ta réponse">${pt.unit ? `<span class="hint">${esc(pt.unit)}</span>` : ""}</div>`}
@@ -2535,6 +2575,35 @@ async function fixLanguage(qs, onStatus) {
   reindex();
   return fixed;
 }
+// Sous-questions de problèmes rédigées en français : traduites en anglais (comme l'énoncé).
+async function fixProblemLanguage() {
+  const todo = [];
+  for (const d of S.problems || []) for (const it of d.items) for (const pt of it.parts) if (!pt.langFixed && langOf(`${pt.prompt} ${(pt.choices || []).join(" ")}`) === "fr") todo.push({ d, pt });
+  if (!todo.length || !SAMPLE) return;
+  $("#bg-pill").classList.remove("hidden");
+  for (let i = 0; i < todo.length; i += 15) {
+    const part = todo.slice(i, i + 15);
+    $("#bg-text").textContent = `Mise en anglais des problèmes : ${Math.min(i + 15, todo.length)} sur ${todo.length}`;
+    let r;
+    try {
+      r = await SAMPLE.json([
+        "Traduis en anglais ces sous-questions d'exercices de supply chain (et leurs options s'il y en a). Garde la numérotation du professeur au début (ex. « (b)(i) »), les nombres et le même ordre des options. Sois court.",
+        'Réponds uniquement avec un objet JSON : {"items":[{"n":0,"prompt":"…","choices":["…"]}]}',
+        "",
+        JSON.stringify(part.map(({ pt }, n) => ({ n, prompt: pt.prompt, choices: pt.choices || [] }))),
+      ].join("\n"), { modelTier: "quick", cache: false });
+    } catch (e) { if (FATAL.has(e?.code)) break; continue; }
+    for (const it of Array.isArray(r?.items) ? r.items : []) {
+      const x = part[Number(it.n)];
+      if (!x || typeof it.prompt !== "string") continue;
+      x.pt.promptFr = x.pt.prompt; x.pt.prompt = it.prompt;
+      if (Array.isArray(it.choices) && it.choices.length === (x.pt.choices || []).length && it.choices.length) x.pt.choices = it.choices.map(String);
+      x.pt.langFixed = true;
+    }
+    for (const d of new Set(part.map((x) => x.d))) await saveProblemDoc(d).catch(() => {});
+  }
+  registerProblemQuestions();
+}
 let langChecked = false, keyChecked = false;
 /** L'explication désigne-t-elle la même proposition que la réponse enregistrée ? Sinon on corrige la lettre. */
 async function checkAnswerKeys(qs, onStatus) {
@@ -2579,6 +2648,7 @@ function startBgFill() {
   (async () => {
     if (!langChecked) {
       langChecked = true;
+      await fixProblemLanguage().catch(() => {});
       const wrong = await wrongLanguageQuestions();
       if (wrong.length) {
         $("#bg-pill").classList.remove("hidden");
