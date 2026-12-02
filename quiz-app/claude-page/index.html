@@ -316,7 +316,14 @@ details.panel > summary { cursor: pointer; list-style-position: outside; margin-
 .pb-data-title { font: 600 13px var(--font-display); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 #pb-statement { font-size: 17px; line-height: 1.6; display: flex; flex-direction: column; gap: 10px; }
 #pb-statement p { margin: 0; white-space: pre-wrap; }
-.pb-table-wrap { overflow-x: auto; }
+.pb-table-wrap { overflow-x: auto; position: relative; }
+.pb-table-wrap.scrolls::before { content: "← fais glisser le tableau →"; display: block; font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+.pb-table td:first-child, .pb-table th:first-child { position: sticky; left: 0; z-index: 1; box-shadow: 2px 0 0 var(--line); }
+@media (max-width: 720px) {
+  .pb-table th, .pb-table td { padding: 5px 7px; font-size: 14px; }
+  .pb-table th { min-width: 56px; }
+  .pb-table td:first-child, .pb-table th:first-child { white-space: normal; min-width: 90px; max-width: 120px; text-align: left; }
+}
 .pb-table { border-collapse: collapse; font-variant-numeric: tabular-nums; background: var(--surface); border-radius: 10px; overflow: hidden; }
 .pb-table { width: 100%; }
 .pb-table th, .pb-table td { padding: 6px 10px; border: 1px solid var(--line); text-align: center; white-space: nowrap; }
@@ -324,6 +331,10 @@ details.panel > summary { cursor: pointer; list-style-position: outside; margin-
 .pb-table th, .pb-table td:first-child { font-weight: 700; background: var(--teal-soft); color: var(--teal-deep); }
 .pb-q { display: flex; gap: 10px; align-items: flex-start; font-weight: 700; }
 .pb-num { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--orange); color: #fff; font: 600 14px var(--font-display); }
+.orig summary { cursor: pointer; color: var(--teal-deep); font-weight: 700; font-size: 15px; }
+.orig figure { margin: 10px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.orig img { max-width: 100%; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
+.orig figcaption { font-size: 13px; color: var(--muted); }
 .pb-part { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--bg); }
 .pb-part.ok { background: var(--good-soft); } .pb-part.ko { background: var(--bad-soft); }
 .pb-part .pb-ans { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -649,6 +660,7 @@ dialog .row { justify-content: flex-end; margin-top: 16px; }
     <article class="qcard" id="qcard">
       <div class="qhead" id="q-meta"></div>
       <p class="qtext" id="q-text"></p>
+      <div id="q-orig"></div>
       <div class="choices" id="q-choices"></div>
       <div id="q-feedback" class="feedback hidden"></div>
       <div id="q-ask" class="hidden"></div>
@@ -743,7 +755,7 @@ dialog .row { justify-content: flex-end; margin-top: 16px; }
       <div class="progress"><div id="pb-bar"></div></div>
       <article class="qcard c-orange" id="pb-card">
         <div class="qhead" id="pb-meta"></div>
-        <div class="pb-data"><span class="pb-data-title">Données du problème</span><div id="pb-statement"></div></div>
+        <div class="pb-data"><span class="pb-data-title">Données du problème</span><div id="pb-statement"></div><div id="pb-orig"></div></div>
         <div id="pb-parts" class="stack"></div>
       </article>
       <div class="quiz-nav"><span class="hint" id="pb-hint">Tape seulement le nombre (ex. 1.125 ou 1,125). Pas besoin de rédiger.</span><button type="button" class="primary" id="pb-next">Valider</button></div>
@@ -907,7 +919,7 @@ function registerProblemQuestions() {
       answer = 0;
     }
     if (new Set(choices).size !== choices.length) continue;
-    PROB_VQ.set(pt.id, { id: pt.id, question: `${it.statement}\n\n${it.parts.length > 1 ? "→ " : ""}${pt.prompt}`, choices, answer, explanation: pt.solution, topic: it.title || "Problème type", difficulty: "difficile", origin: "problem", vTheme: d.themeId || "", pbName: d.name, ref: it.page ? { page: it.page } : null });
+    PROB_VQ.set(pt.id, { pageImgs: d.pageImgs, page: it.page, id: pt.id, question: `${it.statement}\n\n${it.parts.length > 1 ? "→ " : ""}${pt.prompt}`, choices, answer, explanation: pt.solution, topic: it.title || "Problème type", difficulty: "difficile", origin: "problem", vTheme: d.themeId || "", pbName: d.name, ref: it.page ? { page: it.page } : null });
   }
   for (const v of PROB_VQ.values()) S.qById.set(v.id, v);
 }
@@ -1986,8 +1998,35 @@ async function extractProblemChunk(text, name, onStatus, depth = 0, lookahead = 
     return [...(await extractProblemChunk(first, name, onStatus, depth + 1, carry + second)), ...(await extractProblemChunk(carry + second, name, onStatus, depth + 1, lookahead))];
   }
 }
+let ASSETS = null;
+/** Garde l'image de chaque page utilisée par les problèmes (et de la page suivante, où un problème peut continuer). */
+async function uploadPages(items, pageFiles, onStatus) {
+  const map = {};
+  if (!ASSETS || !pageFiles.length) return map;
+  const want = new Set();
+  for (const it of items) if (it.page) { want.add(it.page); want.add(it.page + 1); }
+  for (const n of [...want].sort((a, b) => a - b)) {
+    const f = pageFiles[n - 1];
+    if (!f) continue;
+    onStatus?.(`Enregistrement de l'image de la page ${n}…`);
+    try {
+      const img = await normalizeImage(f);
+      const r = await ASSETS.upload(img, { type: "image/jpeg" });
+      map[n] = r.id;
+    } catch (e) {
+      if (e?.code === "quota_or_state") break;
+    }
+  }
+  return map;
+}
+/** « Voir la page originale » : l'image de la page du document (et de la suivante si le problème continue). */
+function origPagesHTML(pageImgs, page) {
+  if (!pageImgs || !page || !pageImgs[page]) return "";
+  const ids = [page, page + 1].filter((n) => pageImgs[n]).map((n) => [n, pageImgs[n]]);
+  return `<details class="orig"><summary>Voir la page originale du document</summary>${ids.map(([n, id]) => `<figure><img src="/_blob/${esc(id)}" alt="Page ${n} du document" loading="lazy"><figcaption>Page ${n}</figcaption></figure>`).join("")}</details>`;
+}
 /** Lit des problèmes types dans un texte, les vérifie et les enregistre (par paquets de 25 problèmes). */
-async function importProblems(text, name, themeId, onStatus) {
+async function importProblems(text, name, themeId, onStatus, pageFiles = []) {
   if (!SAMPLE) throw new Error("Claude n'est pas disponible dans cette vue.");
   if (!text || text.trim().length < 20) throw new Error("aucun texte trouvé dans ce document (PDF scanné ? essaie avec des photos des pages)");
   // Morceaux faits de pages entières (≈ 7 000 caractères), chacun accompagné de la page suivante.
@@ -2023,7 +2062,7 @@ async function importProblems(text, name, themeId, onStatus) {
   await verifyProblems(items, onStatus);
   const docs = [];
   for (let i = 0; i < items.length; i += 25) {
-    const doc = { id: "pb" + rid(), name: items.length > 25 ? `${name} (${i / 25 + 1})` : name, themeId: themeId || "", createdAt: Date.now() + i, items: items.slice(i, i + 25) };
+    const doc = { id: "pb" + rid(), name: items.length > 25 ? `${name} (${i / 25 + 1})` : name, themeId: themeId || "", createdAt: Date.now() + i, items: items.slice(i, i + 25), pageImgs: await uploadPages(items.slice(i, i + 25), pageFiles, onStatus) };
     await saveProblemDoc(doc);
     S.problems.push(doc);
     docs.push(doc);
@@ -2045,13 +2084,15 @@ $("#pb-add").addEventListener("click", async () => {
   btn.disabled = true;
   try {
     const photos = pbFiles.filter(isImageFile), others = pbFiles.filter((f) => !isImageFile(f));
-    let text = "";
-    for (const f of others) { status.textContent = `Lecture de « ${f.name} »…`; text += "\n\n" + (await readProblemFile(f, (m) => (status.textContent = `« ${f.name} » : ${m}`))); }
-    if (photos.length) text += "\n\n" + (await readPhotos(photos, (m) => (status.textContent = m)));
-    if (pasted) text += "\n\n" + pasted;
-    const name = $("#pb-name").value.trim() || others[0]?.name.replace(/\.[^.]+$/, "") || (photos.length ? `Photos du ${new Date().toLocaleDateString("fr-FR")}` : "Problèmes collés");
-    const res = await importProblems(text, name, $("#pb-up-theme").value, (m) => (status.textContent = m));
-    logTo(log, "✔ " + problemSummary(name, res), "good");
+    const jobs = [];
+    for (const f of others) jobs.push({ name: (others.length === 1 && $("#pb-name").value.trim()) || f.name.replace(/\.[^.]+$/, ""), read: () => readProblemFile(f, (m) => (status.textContent = `« ${f.name} » : ${m}`)) });
+    if (photos.length) jobs.push({ name: $("#pb-name").value.trim() || `Photos du ${new Date().toLocaleDateString("fr-FR")}`, read: async () => ({ text: await readPhotos(photos, (m) => (status.textContent = m)), pages: photos }) });
+    if (pasted) jobs.push({ name: $("#pb-name").value.trim() || "Problèmes collés", read: async () => ({ text: pasted, pages: [] }) });
+    for (const j of jobs) {
+      const { text, pages } = await j.read();
+      const res = await importProblems(text, j.name, $("#pb-up-theme").value, (m) => (status.textContent = m), pages);
+      logTo(log, "✔ " + problemSummary(j.name, res), "good");
+    }
     pbFiles = []; addPbFiles([]); $("#pb-text").value = ""; $("#pb-name").value = "";
   } catch (e) {
     logTo(log, `✘ ${e.message || SAMPLE_ERRORS[e.code] || e.code}`, "bad");
@@ -2131,6 +2172,10 @@ function partChoices(pt) {
   if (!pb.kinds["opts-" + pt.id]) pb.kinds["opts-" + pt.id] = shuffle([pt.answer, ...pt.distractors.filter((d) => !numOk(String(d), pt)).slice(0, 3)]);
   return pb.kinds["opts-" + pt.id].map((v) => ({ label: `${fmtNum(v)}${pt.unit ? " " + pt.unit : ""}`, value: v }));
 }
+function markScrollTables() {
+  requestAnimationFrame(() => document.querySelectorAll(".pb-table-wrap").forEach((w) => w.classList.toggle("scrolls", w.scrollWidth > w.clientWidth + 2)));
+}
+window.addEventListener("resize", () => markScrollTables());
 function statementHTML(text) {
   const lines = String(text).replace(/\r/g, "").split("\n");
   const out = [];
@@ -2183,7 +2228,9 @@ function renderProblem() {
   $("#pb-label").textContent = `Problème ${pb.idx + 1} sur ${pb.list.length}`;
   $("#pb-bar").style.width = `${(pb.idx / pb.list.length) * 100}%`;
   $("#pb-meta").innerHTML = `${themePill(doc.themeId)}<span class="pill amber">Problème type « ${esc(doc.name)} »${it.page ? `, p. ${it.page}` : ""}</span>`;
+  $("#pb-orig").innerHTML = origPagesHTML(doc.pageImgs, it.page);
   $("#pb-statement").innerHTML = statementHTML(it.statement);
+  markScrollTables();
   $("#pb-parts").innerHTML = it.parts.map((pt, k) => {
     const mode = partMode(pt);
     return `<div class="pb-part" data-part="${pt.id}"><div class="pb-q"><span class="pb-num">${k + 1}</span><span>${esc(pt.prompt)}</span></div>
@@ -2841,10 +2888,15 @@ $("#upload-form").addEventListener("submit", async (e) => {
   for (const it of items) {
     try {
       status.textContent = `Lecture de « ${it.name} »…`;
-      const text = it.photos ? await readPhotos(it.photos, (m) => (status.textContent = m)) : it.text ?? (kind === "problems" ? await readProblemFile(it.file, (m) => (status.textContent = `« ${it.name} » : ${m}`)) : await readFile(it.file, (p) => (status.textContent = `Lecture de « ${it.name} » : ${p}`)));
+      let pageFiles = it.photos || [];
+      let text;
+      if (it.photos) text = await readPhotos(it.photos, (m) => (status.textContent = m));
+      else if (it.text !== undefined) text = it.text;
+      else if (kind === "problems") { const r = await readProblemFile(it.file, (m) => (status.textContent = `« ${it.name} » : ${m}`)); text = r.text; pageFiles = r.pages; }
+      else text = await readFile(it.file, (p) => (status.textContent = `Lecture de « ${it.name} » : ${p}`));
       if (kind === "problems") {
         const pname = it.name.replace(/\.[^.]+$/, "");
-        const res = await importProblems(text, pname, $("#up-theme").value, (m) => (status.textContent = m));
+        const res = await importProblems(text, pname, $("#up-theme").value, (m) => (status.textContent = m), pageFiles);
         logTo(log, `✔ ${problemSummary(pname, res)} Retrouve-les dans l'onglet « Problèmes ».`, "good");
         continue;
       }
@@ -2898,13 +2950,14 @@ async function pdfToImages(file, onStatus) {
   return out;
 }
 /** Problèmes types : un PDF est lu page par page en image (tableaux fidèles), le reste comme d'habitude. */
+// Renvoie le texte et, pour un PDF ou des photos, l'image de chaque page (pour « Voir la page originale »).
 async function readProblemFile(file, onStatus) {
   if (/\.pdf$/i.test(file.name)) {
     const pages = await pdfToImages(file, onStatus);
-    return readPhotos(pages, (m) => onStatus?.(m.replace("la photo", "la page")));
+    return { text: await readPhotos(pages, (m) => onStatus?.(m.replace("la photo", "la page"))), pages };
   }
-  if (isImageFile(file)) return readPhotos([file], onStatus);
-  return readFile(file, onStatus);
+  if (isImageFile(file)) return { text: await readPhotos([file], onStatus), pages: [file] };
+  return { text: await readFile(file, onStatus), pages: [] };
 }
 async function readPhotos(files, onStatus) {
   if (!SAMPLE) throw new Error("Claude n'est pas disponible dans cette vue : les photos ne peuvent pas être lues.");
@@ -3316,6 +3369,7 @@ function renderQuestion() {
     $("#qcard").className = "qcard " + topicClass(q.topic);
     $("#q-meta").innerHTML = `${themePill(themeOfQ(q))}${topicPill(q.topic)}<span class="pill plain">${esc(q.difficulty)}</span>${originPill(q)}${v.fr ? '<span class="pill c-violet">traduit en français</span>' : ""}`;
     $("#q-text").textContent = v.question;
+    $("#q-orig").innerHTML = q.origin === "problem" ? origPagesHTML(q.pageImgs, q.page) : "";
     paintLangSwitches();
     if (S.prog.showFr && !q.fr) {
       translateThenRefresh(q);
@@ -3443,7 +3497,7 @@ function renderResult(a, keepScroll = false) {
     <div class="stack" id="corrs">${details.map((d, i) => `
       <div class="panel corr ${d.ok ? "ok" : "wrong"}">
         <div class="qhead"><strong>Q${i + 1}</strong>${originPill(d.q)}${topicPill(d.q.topic)}${flags.has(d.q.id) ? '<span class="pill amber">à revoir</span>' : ""}<span class="pill ${d.ok ? "good" : "bad"} push">${d.ok ? "Juste" : d.it.a === null ? "Sans réponse" : "Faux"}</span></div>
-        <p><strong>${esc(shown(d.q).question)}</strong>${trLink(d.q)}</p>
+        <p><strong>${esc(shown(d.q).question)}</strong>${trLink(d.q)}</p>${d.q.origin === "problem" ? origPagesHTML(d.q.pageImgs, d.q.page) : ""}
         <ul class="opts">${d.it.o.map((orig, j) => `<li class="${j === d.right ? "right" : j === d.it.a ? "wrong" : ""}"><b>${LETTERS[j]}</b><span>${esc(shown(d.q).choices[orig])}</span></li>`).join("")}</ul>
         ${shown(d.q).explanation ? `<p class="expl">${esc(shown(d.q).explanation)}</p>` : ""}
         ${refHTML(d.q)}${SAMPLE ? `<div><button type="button" class="link" data-dispute="${d.q.id}">La correction est fausse ?</button></div>` : ""}
@@ -3587,7 +3641,8 @@ $("#history").addEventListener("click", (e) => { const id = e.target.dataset.ope
   const msg = $("#boot-msg");
   try {
     if (!window.claude?.use) throw { message: "Cette page doit être ouverte depuis Claude." };
-    const [db, user, sample] = await Promise.all([claude.use("db"), claude.use("user"), claude.use("sample")]);
+    const [db, user, sample, assets] = await Promise.all([claude.use("db"), claude.use("user"), claude.use("sample"), claude.use("assets")]);
+    ASSETS = assets;
     SAMPLE = sample;
     const uid = user ? await user.id() : null;
     if (!db || !uid) {
