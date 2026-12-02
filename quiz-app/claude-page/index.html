@@ -340,6 +340,15 @@ details.panel > summary { cursor: pointer; list-style-position: outside; margin-
 .pb-part .pb-ans { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pb-part input.pb-in { width: 200px; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pb-part .choices { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.pb-table td:first-child, .pb-table th:first-child { text-align: left; }
+.pb-own-title { font: 600 13px var(--font-display); text-transform: uppercase; letter-spacing: .06em; color: var(--orange); margin-top: 4px; }
+.linked { background: var(--surface); border: 2px dashed var(--line); border-radius: 12px; padding: 8px 12px; }
+.linked summary { cursor: pointer; font-weight: 700; color: var(--teal-deep); font-size: 15px; }
+.linked-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; font-size: 16px; }
+.linked-q { margin: 0; padding-left: 20px; color: var(--muted); }
+.qtext.is-problem { font-size: 17px; font-weight: 400; white-space: normal; display: flex; flex-direction: column; gap: 10px; }
+.qtext.is-problem p { margin: 0; white-space: pre-wrap; }
+.qtext.is-problem p:last-child { font-weight: 700; }
 .pb-givens { background: var(--sun-soft); border-radius: 10px; padding: 8px 12px; font-size: 15px; font-variant-numeric: tabular-nums; }
 .pb-sol { white-space: pre-wrap; background: var(--surface); border-radius: 10px; padding: 10px 12px; font-size: 16px; }
 .picked { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -921,7 +930,8 @@ function registerProblemQuestions() {
       answer = 0;
     }
     if (new Set(choices).size !== choices.length) continue;
-    PROB_VQ.set(pt.id, { pageImgs: d.pageImgs, page: it.page, id: pt.id, question: `${it.statement}\n\n${it.parts.length > 1 ? "→ " : ""}${pt.prompt}`, choices, answer, explanation: pt.solution, topic: it.title || "Problème type", difficulty: "difficile", origin: "problem", vTheme: d.themeId || "", pbName: d.name, ref: it.page ? { page: it.page } : null });
+    const pre = linkedProblems(it).map((o) => o.statement + (o.parts.length ? "\n" + o.parts.map((x) => "• " + x.prompt).join("\n") : "")).join("\n\n");
+    PROB_VQ.set(pt.id, { pageImgs: d.pageImgs, page: it.page, id: pt.id, question: `${pre ? pre + "\n\n———\n\n" : ""}${it.statement}\n\n${it.parts.length > 1 ? "→ " : ""}${pt.prompt}`, choices, answer, explanation: pt.solution, topic: it.title || "Problème type", difficulty: "difficile", origin: "problem", vTheme: d.themeId || "", pbName: d.name, ref: it.page ? { page: it.page } : null });
   }
   for (const v of PROB_VQ.values()) S.qById.set(v.id, v);
 }
@@ -1925,6 +1935,7 @@ function problemPrompt(chunk, name, lookahead = "") {
     "- « page » : le numéro du repère « [[Page N]] » qui précède l'énoncé (null s'il n'y en a pas).",
     "N'invente aucun problème. Ignore ce qui n'est pas un exercice (consignes générales, cours).",
     "- Dans « statement », chaque tableau est en Markdown avec sa ligne d'en-tête (ex. « | PG Glass | Resale revenue per unit | Recycling revenue per unit | … | » puis « | Glass | $12 | $10 | … | »), séparé du texte par une ligne vide ; deux tableaux différents restent deux tableaux.",
+    "- Si un problème reprend les données d'un autre (« Based on Problem S5.16 », « Given the data in Problem S5.15 »), commence son « statement » par « Problem S5.15 — données : » suivi de ces données (tableaux compris), puis l'énoncé du problème, pour qu'il se suffise à lui-même ;",
     "- Si les données d'un problème sont incomplètes, n'écris JAMAIS de sous-question bancale ni de remarque sur le document : ignore ce problème.",
     lookahead ? "- Le document est lu par morceaux. Extrais seulement les problèmes qui COMMENCENT dans la partie principale. La partie « SUITE » sert uniquement à compléter un problème commencé dans la partie principale (tableau ou questions qui continuent sur la page suivante) ; n'en extrais pas d'autre problème." : "",
     'Réponds uniquement avec un objet JSON : {"problems":[{"title":"…","statement":"…","page":1,"parts":[{"prompt":"…","kind":"number","answer":0,"unit":"","tolerance":0.01,"distractors":[0,0,0],"choices":[],"answerIndex":0,"solution":"…","solutionGiven":false}]}]}',
@@ -2165,6 +2176,33 @@ function startProblems({ themeId = "", docId = "" }) {
   window.scrollTo(0, 0);
   renderProblem();
 }
+// ----- Problèmes liés -----
+const probNum = (st) => (String(st).match(/^\s*Problem\s+([A-Z]?\d+(?:\.\d+)?)/i) || [])[1]?.toUpperCase() || "";
+function findProblemByNum(num) {
+  for (const d of S.problems || []) for (const it of d.items) if (probNum(it.statement) === num) return it;
+  return null;
+}
+/** Problèmes dont celui-ci reprend les données, dans l'ordre où il faut les lire (le plus ancien d'abord). */
+function linkedProblems(it, depth = 0, seen = new Set()) {
+  const own = probNum(it.statement);
+  seen.add(own);
+  const text = `${it.statement} ${it.parts.map((pt) => pt.prompt).join(" ")}`;
+  const refs = [...text.matchAll(/Problems?\s+([A-Z]?\d+\.\d+)/gi)].map((m) => m[1].toUpperCase()).filter((n) => n !== own);
+  const out = [];
+  for (const n of [...new Set(refs)]) {
+    if (seen.has(n) || depth > 3) continue;
+    const other = findProblemByNum(n);
+    if (!other) continue;
+    seen.add(n);
+    out.push(...linkedProblems(other, depth + 1, seen), other);
+  }
+  return [...new Map(out.map((x) => [x.id, x])).values()];
+}
+function linkedHTML(it) {
+  return linkedProblems(it).map((o) => `<details class="linked" open><summary>Énoncé du ${esc(o.statement.match(/^\s*Problem\s+\S+/i)?.[0] || "problème lié")} (ses données servent ici)</summary>
+    <div class="linked-body">${statementHTML(o.statement)}${o.parts.length ? `<ul class="linked-q">${o.parts.map((pt) => `<li>${esc(pt.prompt)}</li>`).join("")}</ul>` : ""}</div></details>`).join("");
+}
+
 // ----- Calculatrice simple (collège) -----
 // Pour chaque sous-question trop lourde à la main, Claude fournit les résultats intermédiaires (« givens »)
 // ou la change en question d'analyse. Fait une seule fois par problème, puis enregistré.
@@ -2181,7 +2219,7 @@ async function ensureSimple(doc, it) {
     "Rédige « givens », « prompt » et « choices » en anglais ; un « prompt » réécrit commence par la numérotation du professeur (ex. « (b) »).",
     'Réponds uniquement avec un objet JSON : {"parts":[{"k":0,"feasible":true},{"k":1,"feasible":false,"givens":"…","prompt":"","kind":"number","answer":0,"choices":[],"answerIndex":0,"solution":"…"}]}',
     "",
-    `ÉNONCÉ :\n${it.statement}`,
+    `ÉNONCÉ :\n${linkedProblems(it).map((o) => o.statement + "\n").join("\n")}${it.statement}`,
     "",
     it.parts.map((pt, k) => `Sous-question ${k} : ${pt.prompt}${pt.kind === "choice" ? " (QCM : " + pt.choices.join(" / ") + ")" : ` (réponse attendue : ${pt.answer}${pt.unit ? " " + pt.unit : ""})`}`).join("\n"),
   ].join("\n"), { modelTier: "complex", cache: false });
@@ -2273,7 +2311,7 @@ async function renderProblem() {
   pb.checked = false; pb.answers = {};
   if (pb.simple && !it.parts.every((pt) => pt.simple) && SAMPLE) {
     $("#pb-label").textContent = `Problème ${pb.idx + 1} sur ${pb.list.length}`;
-    $("#pb-statement").innerHTML = statementHTML(it.statement); markScrollTables();
+    $("#pb-statement").innerHTML = linkedHTML(it) + statementHTML(it.statement); markScrollTables();
     $("#pb-orig").innerHTML = "";
     $("#pb-parts").innerHTML = `<div class="notice">Claude prépare les calculs longs pour ta calculatrice simple… (une seule fois par problème)</div>`;
     $("#pb-next").disabled = true; $("#pb-timer").classList.add("hidden");
@@ -2286,7 +2324,8 @@ async function renderProblem() {
   $("#pb-bar").style.width = `${(pb.idx / pb.list.length) * 100}%`;
   $("#pb-meta").innerHTML = `${themePill(doc.themeId)}<span class="pill amber">Problème type « ${esc(doc.name)} »${it.page ? `, p. ${it.page}` : ""}</span>`;
   $("#pb-orig").innerHTML = origPagesHTML(doc.pageImgs, it.page);
-  $("#pb-statement").innerHTML = statementHTML(it.statement);
+  const lk = linkedHTML(it);
+  $("#pb-statement").innerHTML = lk + (lk ? '<span class="pb-own-title">Le problème à résoudre</span>' : "") + statementHTML(it.statement);
   markScrollTables();
   $("#pb-parts").innerHTML = pb.cur.map((pt, k) => {
     const mode = partMode(pt);
@@ -2345,7 +2384,7 @@ function checkProblem() {
     pb.results.push({ ok, given, pt, doc, it });
     el.classList.add(ok ? "ok" : "ko");
     const rightTxt = pt.kind === "choice" ? pt.choices[pt.answerIndex] : `${fmtNum(pt.answer)}${pt.unit ? " " + pt.unit : ""}`;
-    PROB_Q.set(pt.id, { id: pt.id, question: `${it.statement}\n\nSous-question : ${pt.prompt}${pt.givens ? "\nValeurs fournies à l'étudiant (calculatrice simple) : " + pt.givens : ""}`, choices: [rightTxt], answer: 0, explanation: pt.solution, studentText: given });
+    PROB_Q.set(pt.id, { id: pt.id, question: `${linkedProblems(it).map((o) => o.statement).join("\n\n")}${linkedProblems(it).length ? "\n\n" : ""}${it.statement}\n\nSous-question : ${pt.prompt}${pt.givens ? "\nValeurs fournies à l'étudiant (calculatrice simple) : " + pt.givens : ""}`, choices: [rightTxt], answer: 0, explanation: pt.solution, studentText: given });
     el.querySelector(".pb-out").innerHTML = `<strong>${ok ? cheer() : given === "" ? `Pas de réponse : c'était ${esc(rightTxt)}` : `Pas tout à fait : la bonne réponse est ${esc(rightTxt)}`}</strong>
       ${pt.solution ? `<div class="pb-sol">${esc(pt.solution)}</div>` : ""}
       ${pt.solutionGiven ? '<small>Corrigé du prof.</small>' : pt.disputed ? '<small>Deux résolutions de Claude ne donnent pas le même résultat : en cas de doute, pose ta question.</small>' : ""}
@@ -3426,7 +3465,9 @@ function renderQuestion() {
     const v = shown(q);
     $("#qcard").className = "qcard " + topicClass(q.topic);
     $("#q-meta").innerHTML = `${themePill(themeOfQ(q))}${topicPill(q.topic)}<span class="pill plain">${esc(q.difficulty)}</span>${originPill(q)}${v.fr ? '<span class="pill c-violet">traduit en français</span>' : ""}`;
-    $("#q-text").textContent = v.question;
+    if (q.origin === "problem" && !v.fr) { $("#q-text").innerHTML = statementHTML(v.question); markScrollTables(); }
+    else $("#q-text").textContent = v.question;
+    $("#q-text").classList.toggle("is-problem", q.origin === "problem");
     $("#q-orig").innerHTML = q.origin === "problem" ? origPagesHTML(q.pageImgs, q.page) : "";
     paintLangSwitches();
     if (S.prog.showFr && !q.fr) {
@@ -3555,7 +3596,7 @@ function renderResult(a, keepScroll = false) {
     <div class="stack" id="corrs">${details.map((d, i) => `
       <div class="panel corr ${d.ok ? "ok" : "wrong"}">
         <div class="qhead"><strong>Q${i + 1}</strong>${originPill(d.q)}${topicPill(d.q.topic)}${flags.has(d.q.id) ? '<span class="pill amber">à revoir</span>' : ""}<span class="pill ${d.ok ? "good" : "bad"} push">${d.ok ? "Juste" : d.it.a === null ? "Sans réponse" : "Faux"}</span></div>
-        <p><strong>${esc(shown(d.q).question)}</strong>${trLink(d.q)}</p>${d.q.origin === "problem" ? origPagesHTML(d.q.pageImgs, d.q.page) : ""}
+        ${d.q.origin === "problem" && !shown(d.q).fr ? `<div class="qtext is-problem">${statementHTML(shown(d.q).question)}</div>` : `<p><strong>${esc(shown(d.q).question)}</strong>${trLink(d.q)}</p>`}${d.q.origin === "problem" ? origPagesHTML(d.q.pageImgs, d.q.page) : ""}
         <ul class="opts">${d.it.o.map((orig, j) => `<li class="${j === d.right ? "right" : j === d.it.a ? "wrong" : ""}"><b>${LETTERS[j]}</b><span>${esc(shown(d.q).choices[orig])}</span></li>`).join("")}</ul>
         ${shown(d.q).explanation ? `<p class="expl">${esc(shown(d.q).explanation)}</p>` : ""}
         ${refHTML(d.q)}${SAMPLE ? `<div><button type="button" class="link" data-dispute="${d.q.id}">La correction est fausse ?</button></div>` : ""}
