@@ -318,7 +318,9 @@ details.panel > summary { cursor: pointer; list-style-position: outside; margin-
 #pb-statement p { margin: 0; white-space: pre-wrap; }
 .pb-table-wrap { overflow-x: auto; }
 .pb-table { border-collapse: collapse; font-variant-numeric: tabular-nums; background: var(--surface); border-radius: 10px; overflow: hidden; }
-.pb-table th, .pb-table td { padding: 6px 12px; border: 1px solid var(--line); text-align: center; white-space: nowrap; }
+.pb-table { width: 100%; }
+.pb-table th, .pb-table td { padding: 6px 10px; border: 1px solid var(--line); text-align: center; white-space: nowrap; }
+.pb-table th { white-space: normal; min-width: 70px; line-height: 1.3; }
 .pb-table th, .pb-table td:first-child { font-weight: 700; background: var(--teal-soft); color: var(--teal-deep); }
 .pb-q { display: flex; gap: 10px; align-items: flex-start; font-weight: 700; }
 .pb-num { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--orange); color: #fff; font: 600 14px var(--font-display); }
@@ -1894,7 +1896,7 @@ function numOk1(given, part) {
   return false;
 }
 
-function problemPrompt(chunk, name) {
+function problemPrompt(chunk, name, lookahead = "") {
   return [
     "Voici des « problèmes types » (exercices de calcul) d'un cours de supply chain et gestion des opérations, donnés par un professeur.",
     "Pour CHAQUE problème du texte :",
@@ -1908,9 +1910,13 @@ function problemPrompt(chunk, name) {
     "- « solution » : la résolution en anglais, étape par étape, courte (formule utilisée, puis calcul) ;",
     "- « page » : le numéro du repère « [[Page N]] » qui précède l'énoncé (null s'il n'y en a pas).",
     "N'invente aucun problème. Ignore ce qui n'est pas un exercice (consignes générales, cours).",
+    "- Dans « statement », chaque tableau est en Markdown avec sa ligne d'en-tête (ex. « | PG Glass | Resale revenue per unit | Recycling revenue per unit | … | » puis « | Glass | $12 | $10 | … | »), séparé du texte par une ligne vide ; deux tableaux différents restent deux tableaux.",
+    "- Si les données d'un problème sont incomplètes, n'écris JAMAIS de sous-question bancale ni de remarque sur le document : ignore ce problème.",
+    lookahead ? "- Le document est lu par morceaux. Extrais seulement les problèmes qui COMMENCENT dans la partie principale. La partie « SUITE » sert uniquement à compléter un problème commencé dans la partie principale (tableau ou questions qui continuent sur la page suivante) ; n'en extrais pas d'autre problème." : "",
     'Réponds uniquement avec un objet JSON : {"problems":[{"title":"…","statement":"…","page":1,"parts":[{"prompt":"…","kind":"number","answer":0,"unit":"","tolerance":0.01,"distractors":[0,0,0],"choices":[],"answerIndex":0,"solution":"…","solutionGiven":false}]}]}',
     `\n=== DOCUMENT : « ${name} » ===\n${chunk}\n=== FIN ===`,
-  ].join("\n");
+    lookahead ? `\n=== SUITE (page suivante, seulement pour finir un problème commencé ci-dessus) ===\n${lookahead}\n=== FIN DE LA SUITE ===` : "",
+  ].filter(Boolean).join("\n");
 }
 
 /** Résout les sous-questions sans voir les premières réponses ; garde la majorité sur 2 ou 3 résolutions. */
@@ -1965,9 +1971,9 @@ const pbDrop = $("#pb-drop");
 pbDrop.addEventListener("drop", (e) => { e.preventDefault(); addPbFiles([...e.dataTransfer.files]); });
 
 // Lit un morceau du document ; si la réponse de Claude est coupée ou illisible, recommence en deux moitiés.
-async function extractProblemChunk(text, name, onStatus, depth = 0) {
+async function extractProblemChunk(text, name, onStatus, depth = 0, lookahead = "") {
   try {
-    const data = await SAMPLE.json(problemPrompt(text, name), { modelTier: "complex", cache: false });
+    const data = await SAMPLE.json(problemPrompt(text, name, lookahead), { modelTier: "complex", cache: false });
     return Array.isArray(data?.problems) ? data.problems : [];
   } catch (e) {
     if (FATAL.has(e?.code) || depth >= 2 || text.length < 1500 || !["invalid_json", "empty_completion", "upstream_error", "prompt_too_large"].includes(e?.code)) throw e;
@@ -1977,19 +1983,30 @@ async function extractProblemChunk(text, name, onStatus, depth = 0) {
     const marks = [...first.matchAll(PAGE_RE)];
     const carry = marks.length && !second.startsWith("[[Page") ? `[[Page ${marks[marks.length - 1][1]}]]\n` : "";
     onStatus?.("Morceau trop long : Claude le relit en deux parties…");
-    return [...(await extractProblemChunk(first, name, onStatus, depth + 1)), ...(await extractProblemChunk(carry + second, name, onStatus, depth + 1))];
+    return [...(await extractProblemChunk(first, name, onStatus, depth + 1, carry + second)), ...(await extractProblemChunk(carry + second, name, onStatus, depth + 1, lookahead))];
   }
 }
 /** Lit des problèmes types dans un texte, les vérifie et les enregistre (par paquets de 25 problèmes). */
 async function importProblems(text, name, themeId, onStatus) {
   if (!SAMPLE) throw new Error("Claude n'est pas disponible dans cette vue.");
   if (!text || text.trim().length < 20) throw new Error("aucun texte trouvé dans ce document (PDF scanné ? essaie avec des photos des pages)");
-  const items = [], parts = chunkText(text, 7000);
+  // Morceaux faits de pages entières (≈ 7 000 caractères), chacun accompagné de la page suivante.
+  const pages = text.split(/(?=\[\[Page \d+\]\])/).filter((x) => x.trim());
+  const parts = [], looks = [];
+  if (pages.length > 1) {
+    let cur = "";
+    for (let k = 0; k < pages.length; k++) {
+      if (cur && cur.length + pages[k].length > 7000) { parts.push(cur); looks.push(pages[k]); cur = ""; }
+      cur += (cur ? "\n\n" : "") + pages[k];
+    }
+    if (cur) { parts.push(cur); looks.push(""); }
+  } else for (const c of chunkText(text, 7000)) { parts.push(c); looks.push(""); }
+  const items = [], seenSt = new Set();
   let failed = 0;
   for (let i = 0; i < parts.length; i++) {
     onStatus?.(`Claude lit les problèmes : partie ${i + 1} sur ${parts.length} (${items.length} problème(s) trouvé(s))…`);
     let found;
-    try { found = await extractProblemChunk(parts[i], name, onStatus); }
+    try { found = (await extractProblemChunk(parts[i], name, onStatus, 0, looks[i])).filter((pb) => { const k = stemKey(String(pb.statement || "")).slice(0, 160); if (!k || seenSt.has(k)) return false; seenSt.add(k); return true; }); }
     catch (e) { if (FATAL.has(e?.code)) throw { code: e.code, message: SAMPLE_ERRORS[e.code] || e.message }; failed++; continue; }
     for (const pb of found) {
       const pts = (Array.isArray(pb.parts) ? pb.parts : []).map((pt) => ({
@@ -2029,7 +2046,7 @@ $("#pb-add").addEventListener("click", async () => {
   try {
     const photos = pbFiles.filter(isImageFile), others = pbFiles.filter((f) => !isImageFile(f));
     let text = "";
-    for (const f of others) { status.textContent = `Lecture de « ${f.name} »…`; text += "\n\n" + (await readFile(f, (m) => (status.textContent = `Lecture de « ${f.name} » : ${m}`))); }
+    for (const f of others) { status.textContent = `Lecture de « ${f.name} »…`; text += "\n\n" + (await readProblemFile(f, (m) => (status.textContent = `« ${f.name} » : ${m}`))); }
     if (photos.length) text += "\n\n" + (await readPhotos(photos, (m) => (status.textContent = m)));
     if (pasted) text += "\n\n" + pasted;
     const name = $("#pb-name").value.trim() || others[0]?.name.replace(/\.[^.]+$/, "") || (photos.length ? `Photos du ${new Date().toLocaleDateString("fr-FR")}` : "Problèmes collés");
@@ -2119,23 +2136,39 @@ function statementHTML(text) {
   const out = [];
   let para = [];
   const flush = () => { if (para.join("").trim()) out.push(`<p>${esc(para.join("\n").trim())}</p>`); para = []; };
+  const isPipeRow = (l) => (l.match(/\|/g) || []).length >= 2;
+  const isSep = (l) => /^[\s|:\-]+$/.test(l) && l.includes("-");
   const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
-  const toks = (l) => l.trim().split(/\s+/);
-  const table = (rows) => `<div class="pb-table-wrap"><table class="pb-table">${rows.map((r, i) => `<tr>${r.map((c) => (i === 0 ? `<th>${esc(c)}</th>` : `<td>${esc(c)}</td>`)).join("")}</tr>`).join("")}</table></div>`;
+  const isNum = (x) => /^[-+]?[$€£]?[\d.,]+%?$/.test(x);
+  // « Steel frame 2 1 1 1 » -> ["Steel frame", "2", "1", "1", "1"]
+  const labelRow = (l) => { const t = l.trim().split(/\s+/); let k = 0; while (k < t.length && !isNum(t[k])) k++; const nums = t.slice(k); return k > 0 && nums.length >= 3 && nums.every(isNum) ? [t.slice(0, k).join(" "), ...nums] : null; };
+  const table = (rows, header = true) => {
+    const w = Math.max(...rows.map((r) => r.length));
+    return `<div class="pb-table-wrap"><table class="pb-table">${rows.map((r, i) => `<tr>${Array.from({ length: w }, (_, j) => r[j] ?? "").map((c) => (header && i === 0 ? `<th>${esc(c)}</th>` : `<td>${esc(c)}</td>`)).join("")}</tr>`).join("")}</table></div>`;
+  };
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
-    if (/^\s*\|.*\|\s*$/.test(l)) { // tableau Markdown
+    if (isPipeRow(l)) { // tableau Markdown (avec ou sans « | » aux extrémités)
       flush();
       const rows = [];
-      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { if (!/^\s*\|[\s:|-]+\|\s*$/.test(lines[i])) rows.push(cells(lines[i])); i++; }
+      while (i < lines.length && isPipeRow(lines[i])) { if (!isSep(lines[i])) rows.push(cells(lines[i])); i++; }
+      // En-tête seul suivi de lignes « étiquette + nombres » de même largeur : un seul tableau.
+      while (i < lines.length && rows.length && labelRow(lines[i])?.length === rows[0].length) { rows.push(labelRow(lines[i])); i++; }
       i--; out.push(table(rows)); continue;
     }
-    // Lignes alignées : même nombre de mots (au moins 5) et beaucoup de nombres sur la 2e ligne.
-    const t = toks(l), n = lines[i + 1] ? toks(lines[i + 1]) : [];
-    if (t.length >= 5 && n.length === t.length && n.filter((x) => /^[-$€]?[\d.,]+%?$/.test(x)).length >= t.length - 2) {
+    // Lignes « étiquette + nombres » de même longueur, éventuellement précédées d'une ligne d'en-têtes.
+    const r1 = labelRow(l), r2 = lines[i + 1] ? labelRow(lines[i + 1]) : null;
+    if (r1 && r2 && r1.length === r2.length) {
       flush();
-      const rows = [t];
-      while (i + 1 < lines.length && toks(lines[i + 1]).length === t.length) { rows.push(toks(lines[i + 1])); i++; }
+      const rows = [r1];
+      while (i + 1 < lines.length && labelRow(lines[i + 1])?.length === r1.length) { rows.push(labelRow(lines[i + 1])); i++; }
+      out.push(table(rows, false)); continue;
+    }
+    const words = l.trim().split(/\s+/), next = lines[i + 1] ? labelRow(lines[i + 1]) : null;
+    if (next && words.length === next.length && !words.some(isNum)) { // ex. « Month Jan Feb … » puis « Sales 20 21 … »
+      flush();
+      const rows = [words];
+      while (i + 1 < lines.length && labelRow(lines[i + 1])?.length === words.length) { rows.push(labelRow(lines[i + 1])); i++; }
       out.push(table(rows)); continue;
     }
     if (!l.trim()) flush(); else para.push(l);
@@ -2808,7 +2841,7 @@ $("#upload-form").addEventListener("submit", async (e) => {
   for (const it of items) {
     try {
       status.textContent = `Lecture de « ${it.name} »…`;
-      const text = it.photos ? await readPhotos(it.photos, (m) => (status.textContent = m)) : it.text ?? (await readFile(it.file, (p) => (status.textContent = `Lecture de « ${it.name} » : ${p}`)));
+      const text = it.photos ? await readPhotos(it.photos, (m) => (status.textContent = m)) : it.text ?? (kind === "problems" ? await readProblemFile(it.file, (m) => (status.textContent = `« ${it.name} » : ${m}`)) : await readFile(it.file, (p) => (status.textContent = `Lecture de « ${it.name} » : ${p}`)));
       if (kind === "problems") {
         const pname = it.name.replace(/\.[^.]+$/, "");
         const res = await importProblems(text, pname, $("#up-theme").value, (m) => (status.textContent = m));
@@ -2844,6 +2877,35 @@ $("#upload-form").addEventListener("submit", async (e) => {
   renderSources();
 });
 
+/** Rend chaque page d'un PDF en image (1500 px de large) pour que Claude voie la vraie mise en page. */
+async function pdfToImages(file, onStatus) {
+  const pdfjs = await ensurePdf();
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const out = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    onStatus?.(`Préparation de la page ${i} sur ${pdf.numPages}…`);
+    const page = await pdf.getPage(i);
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: Math.min(3, 1500 / base.width) });
+    const c = document.createElement("canvas");
+    c.width = Math.round(viewport.width); c.height = Math.round(viewport.height);
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.85));
+    out.push(new File([blob], `${file.name}-page-${i}.jpg`, { type: "image/jpeg" }));
+  }
+  return out;
+}
+/** Problèmes types : un PDF est lu page par page en image (tableaux fidèles), le reste comme d'habitude. */
+async function readProblemFile(file, onStatus) {
+  if (/\.pdf$/i.test(file.name)) {
+    const pages = await pdfToImages(file, onStatus);
+    return readPhotos(pages, (m) => onStatus?.(m.replace("la photo", "la page")));
+  }
+  if (isImageFile(file)) return readPhotos([file], onStatus);
+  return readFile(file, onStatus);
+}
 async function readPhotos(files, onStatus) {
   if (!SAMPLE) throw new Error("Claude n'est pas disponible dans cette vue : les photos ne peuvent pas être lues.");
   const lim = await SAMPLE.limits().catch(() => null);
@@ -2857,7 +2919,8 @@ async function readPhotos(files, onStatus) {
       "Recopie MOT POUR MOT tout le texte visible sur cette photo d'une page de cours ou de quiz de supply chain.",
       "- Garde la langue d'origine, les titres, la numérotation des questions et les lettres des propositions (A), B)…), une ligne par proposition.",
       "- Si une proposition est cochée, entourée ou surlignée comme bonne réponse, ajoute « (cochée) » à la fin de sa ligne. Si un corrigé est écrit, recopie-le (« Réponse : B »).",
-      "- Recopie aussi le texte des tableaux et des schémas, ligne par ligne.",
+      "- Recopie chaque TABLEAU en Markdown, en gardant toutes ses colonnes et toutes ses cellules dans le bon ordre : une ligne d'en-tête « | A | B | C | », puis une ligne « | … | » par ligne du tableau (laisse une cellule vide « |  | » si elle est vide). Un tableau coupé en bas de page reste un tableau.",
+      "- Recopie le texte des schémas ligne par ligne.",
       "- N'ajoute aucun commentaire. Si la photo ne contient pas de texte lisible, réponds seulement : (illisible).",
     ].join("\n"), { images: [img], cache: false });
     pages.push(`[[Page ${i + 1}]]\n${text.trim()}`);
