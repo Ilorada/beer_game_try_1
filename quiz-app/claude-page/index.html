@@ -465,12 +465,15 @@ dialog .row { justify-content: flex-end; margin-top: 16px; }
         <span class="hint"><span class="rc-n">20</span> questions au hasard, tous les thèmes mélangés.</span>
         <span class="a-go">C'est parti →</span>
       </button>
-      <button type="button" class="action c-violet" id="exam-btn">
+      <div class="action c-violet">
         <span class="a-ico"><svg><use href="#i-clock"/></svg></span>
         <h3>Examen blanc</h3>
-        <span class="hint">80 questions, 3 heures, sur tous les thèmes. Correction à la fin.</span>
-        <span class="a-go">Commencer l'examen →</span>
-      </button>
+        <span class="hint">80 questions, 3 heures, sur tous les thèmes. Correction à la fin. Choisis le format :</span>
+        <div class="theme-picks">
+          <div class="theme-pick c-violet"><strong>Examen complet</strong><small id="exam-full-info">Toutes les questions : celles de Claude, tes quiz et tes problèmes types.</small><div class="tp-btns"><button type="button" class="small tp-main" id="exam-btn">Commencer →</button></div></div>
+          <div class="theme-pick c-orange"><strong>Examen du prof</strong><small id="exam-prof-info">Seulement tes quiz de l'école et les problèmes types du prof.</small><div class="tp-btns"><button type="button" class="small tp-main" id="exam-prof-btn">Commencer →</button></div></div>
+        </div>
+      </div>
     </div>
     <div class="row"><button type="button" class="link" id="errors-btn">Revoir seulement mes erreurs</button><button type="button" class="link" id="allquiz-btn">Refaire tous mes quiz de l'école</button></div>
     <div id="resume-box" class="notice hidden">
@@ -510,6 +513,7 @@ dialog .row { justify-content: flex-end; margin-top: 16px; }
         <label><input type="radio" name="kind" value="course" checked> Un cours</label>
         <label><input type="radio" name="kind" value="book"> Un livre</label>
         <label><input type="radio" name="kind" value="quiz"> Un quiz (questions d'entraînement)</label>
+        <label><input type="radio" name="kind" value="problems"> Des problèmes types</label>
       </div>
       <p class="hint" id="kind-hint">Claude s'en servira pour créer de nouvelles questions.</p>
       <label class="field" for="up-theme" style="max-width:420px">Ranger dans le thème<select id="up-theme"></select></label>
@@ -699,7 +703,7 @@ dialog .row { justify-content: flex-end; margin-top: 16px; }
             <label><input type="radio" name="pbtime" value="off"> Sans chrono</label>
           </div>
         </div>
-        <div><button type="submit" class="fun" id="pb-go"><svg><use href="#i-calc"/></svg>Commencer</button></div>
+        <div class="row"><button type="submit" class="fun" id="pb-go"><svg><use href="#i-calc"/></svg>Commencer</button><span class="hint" id="pb-empty">Ajoute d'abord ton PDF de problèmes avec « Ajouter des problèmes types ».</span></div>
       </form>
       <details class="panel" id="pb-import">
         <summary><strong>Ajouter des problèmes types</strong> (PDF, Word, photos ou texte collé)</summary>
@@ -715,6 +719,7 @@ dialog .row { justify-content: flex-end; margin-top: 16px; }
           <label class="field" for="pb-name">Nom<input type="text" id="pb-name" placeholder="ex. Problèmes types, chapitre 6"></label>
           <label class="field" for="pb-text">Ou colle le texte des problèmes<textarea id="pb-text" rows="6" placeholder="Colle ici les énoncés (et le corrigé si tu l'as)"></textarea></label>
           <div class="row"><button type="button" class="primary" id="pb-add"><svg><use href="#i-upload"/></svg>Ajouter les problèmes</button><span id="pb-status" class="hint"></span></div>
+          <p class="hint">Un PDF avec beaucoup de problèmes prend quelques minutes : Claude le lit morceau par morceau, puis vérifie chaque solution. Garde la page ouverte.</p>
           <div id="pb-log" class="log"></div>
         </div>
       </details>
@@ -872,6 +877,27 @@ function reindex() {
   S.questions = [];
   for (const b of S.batches.values()) for (const q of b.questions || []) { q.batchId = b.id; q.sourceId = b.sourceId; S.questions.push(q); }
   S.qById = new Map(S.questions.map((q) => [q.id, q]));
+  for (const v of PROB_VQ.values()) S.qById.set(v.id, v);
+}
+// Chaque sous-question de problème type devient aussi une question de QCM pour les examens blancs.
+const PROB_VQ = new Map();
+function registerProblemQuestions() {
+  PROB_VQ.clear();
+  for (const d of S.problems || []) for (const it of d.items) for (const pt of it.parts) {
+    let choices, answer;
+    if (pt.kind === "choice") { choices = pt.choices; answer = pt.answerIndex; }
+    else {
+      const unit = pt.unit ? " " + pt.unit : "";
+      let wrong = (pt.distractors || []).filter((v) => !numOk(String(v), pt));
+      // Pas assez de valeurs fausses : on en fabrique autour de la bonne réponse.
+      for (const k of [1.5, 0.5, 2, 0.8, 1.25]) if (wrong.length < 3) { const v = Number((pt.answer * k).toPrecision(4)); if (!numOk(String(v), pt) && !wrong.includes(v)) wrong.push(v); }
+      choices = [pt.answer, ...wrong.slice(0, 3)].map((v) => fmtNum(v) + unit);
+      answer = 0;
+    }
+    if (new Set(choices).size !== choices.length) continue;
+    PROB_VQ.set(pt.id, { id: pt.id, question: `${it.statement}\n\n${it.parts.length > 1 ? "→ " : ""}${pt.prompt}`, choices, answer, explanation: pt.solution, topic: it.title || "Problème type", difficulty: "difficile", origin: "problem", vTheme: d.themeId || "", pbName: d.name, ref: it.page ? { page: it.page } : null });
+  }
+  for (const v of PROB_VQ.values()) S.qById.set(v.id, v);
 }
 
 /** Ajoute des questions (en écartant les doublons), par documents de 150 questions. */
@@ -983,6 +1009,7 @@ const KIND_LABEL = { course: "Cours", book: "Livre", quiz: "Quiz" };
 const srcOf = (q) => S.sources.find((x) => x.id === q.sourceId);
 /** « Reprise du quiz … », « Créée à partir du livre, p. 45 », « Créée à partir du cours … ». */
 function originPill(q) {
+  if (q.origin === "problem") return `<span class="pill amber">Problème type « ${esc(q.pbName)} »${q.ref?.page ? `, p. ${q.ref.page}` : ""}</span>`;
   const src = srcOf(q);
   const page = q.ref?.page ? `, ${src?.media === "photos" ? "photo" : "p."} ${q.ref.page}` : "";
   if (q.origin === "quiz") return `<span class="pill amber">Reprise du quiz${src ? ` « ${esc(src.name)} »` : ""}${page}</span>`;
@@ -993,7 +1020,7 @@ function originPill(q) {
 }
 const themeById = (id) => S.themes.find((t) => t.id === id);
 const themeClass = (id) => TOPIC_COLORS[Math.max(0, S.themes.findIndex((t) => t.id === id)) % TOPIC_COLORS.length];
-const themeOfQ = (q) => S.sources.find((x) => x.id === q.sourceId)?.themeId || "";
+const themeOfQ = (q) => (q.origin === "problem" ? q.vTheme : S.sources.find((x) => x.id === q.sourceId)?.themeId || "");
 const themePill = (id) => { const t = themeById(id); return t ? `<span class="pill ${themeClass(id)}">${esc(t.name)}</span>` : ""; };
 const saveThemes = () => write(col("misc").doc("themes"), "set", { list: S.themes }).catch(() => {});
 function themeChecks(name, checkedIds = []) {
@@ -1827,6 +1854,7 @@ S.problems = [];
 async function loadProblems() {
   const snap = await withTimeout(col("problems").limit(500).get());
   S.problems = snap.docs.map((d) => ({ id: d.id, ...structuredClone(d.data()) })).sort((a, b) => a.createdAt - b.createdAt);
+  registerProblemQuestions();
 }
 const saveProblemDoc = (d) => write(col("problems").doc(d.id), "set", { name: d.name, themeId: d.themeId || "", createdAt: d.createdAt, items: d.items });
 
@@ -1925,10 +1953,66 @@ const pbDrop = $("#pb-drop");
 ["dragleave", "drop"].forEach((ev) => pbDrop.addEventListener(ev, () => pbDrop.classList.remove("over")));
 pbDrop.addEventListener("drop", (e) => { e.preventDefault(); addPbFiles([...e.dataTransfer.files]); });
 
+// Lit un morceau du document ; si la réponse de Claude est coupée ou illisible, recommence en deux moitiés.
+async function extractProblemChunk(text, name, onStatus, depth = 0) {
+  try {
+    const data = await SAMPLE.json(problemPrompt(text, name), { modelTier: "complex", cache: false });
+    return Array.isArray(data?.problems) ? data.problems : [];
+  } catch (e) {
+    if (FATAL.has(e?.code) || depth >= 2 || text.length < 1500 || !["invalid_json", "empty_completion", "upstream_error", "prompt_too_large"].includes(e?.code)) throw e;
+    const paras = text.split(/\n{2,}/);
+    const half = Math.max(1, Math.floor(paras.length / 2));
+    const first = paras.slice(0, half).join("\n\n"), second = paras.slice(half).join("\n\n");
+    const marks = [...first.matchAll(PAGE_RE)];
+    const carry = marks.length && !second.startsWith("[[Page") ? `[[Page ${marks[marks.length - 1][1]}]]\n` : "";
+    onStatus?.("Morceau trop long : Claude le relit en deux parties…");
+    return [...(await extractProblemChunk(first, name, onStatus, depth + 1)), ...(await extractProblemChunk(carry + second, name, onStatus, depth + 1))];
+  }
+}
+/** Lit des problèmes types dans un texte, les vérifie et les enregistre (par paquets de 25 problèmes). */
+async function importProblems(text, name, themeId, onStatus) {
+  if (!SAMPLE) throw new Error("Claude n'est pas disponible dans cette vue.");
+  if (!text || text.trim().length < 20) throw new Error("aucun texte trouvé dans ce document (PDF scanné ? essaie avec des photos des pages)");
+  const items = [], parts = chunkText(text, 7000);
+  let failed = 0;
+  for (let i = 0; i < parts.length; i++) {
+    onStatus?.(`Claude lit les problèmes : partie ${i + 1} sur ${parts.length} (${items.length} problème(s) trouvé(s))…`);
+    let found;
+    try { found = await extractProblemChunk(parts[i], name, onStatus); }
+    catch (e) { if (FATAL.has(e?.code)) throw { code: e.code, message: SAMPLE_ERRORS[e.code] || e.message }; failed++; continue; }
+    for (const pb of found) {
+      const pts = (Array.isArray(pb.parts) ? pb.parts : []).map((pt) => ({
+        id: "p" + rid(), prompt: String(pt.prompt || "").trim(), kind: pt.kind === "choice" ? "choice" : "number",
+        answer: Number(pt.answer), unit: String(pt.unit || ""), tolerance: Number(pt.tolerance) || null,
+        distractors: (Array.isArray(pt.distractors) ? pt.distractors : []).map(Number).filter(Number.isFinite),
+        choices: (Array.isArray(pt.choices) ? pt.choices : []).map(String), answerIndex: Number(pt.answerIndex) || 0,
+        solution: String(pt.solution || ""), solutionGiven: !!pt.solutionGiven,
+      })).filter((pt) => pt.prompt && (pt.kind === "choice" ? pt.choices.length >= 2 && pt.answerIndex < pt.choices.length : Number.isFinite(pt.answer)));
+      if (pts.length && pb.statement) items.push({ id: "b" + rid(), title: String(pb.title || ""), statement: String(pb.statement), page: Number(pb.page) || null, parts: pts });
+    }
+  }
+  if (!items.length) throw new Error(failed ? "Claude n'a pas réussi à lire ce document pour le moment. Réessaie dans quelques minutes." : "aucun problème trouvé dans ce document");
+  await verifyProblems(items, onStatus);
+  const docs = [];
+  for (let i = 0; i < items.length; i += 25) {
+    const doc = { id: "pb" + rid(), name: items.length > 25 ? `${name} (${i / 25 + 1})` : name, themeId: themeId || "", createdAt: Date.now() + i, items: items.slice(i, i + 25) };
+    await saveProblemDoc(doc);
+    S.problems.push(doc);
+    docs.push(doc);
+  }
+  registerProblemQuestions();
+  return { items, failed };
+}
+const problemSummary = (name, { items, failed }) => {
+  const nParts = items.reduce((n, pb) => n + pb.parts.length, 0);
+  const corrected = items.reduce((n, pb) => n + pb.parts.filter((pt) => pt.corrected).length, 0);
+  return `« ${name} » : ${items.length} problème(s), ${nParts} réponse(s) à trouver${corrected ? `, ${corrected} solution(s) rectifiée(s) par la vérification` : ""}${failed ? `. ${failed} partie(s) du document n'ont pas pu être lues : réessaie plus tard pour les compléter` : ""}.`;
+};
+
 $("#pb-add").addEventListener("click", async () => {
   if (!SAMPLE) return toast("Claude n'est pas disponible dans cette vue.", true);
   const pasted = $("#pb-text").value.trim();
-  if (!pbFiles.length && !pasted) return toast("Choisis un fichier, colle une image ou colle le texte des problèmes.", true);
+  if (!pbFiles.length && !pasted) return toast("Choisis ton PDF (ou une photo), ou colle le texte des problèmes.", true);
   const btn = $("#pb-add"), status = $("#pb-status"), log = $("#pb-log");
   btn.disabled = true;
   try {
@@ -1937,31 +2021,9 @@ $("#pb-add").addEventListener("click", async () => {
     for (const f of others) { status.textContent = `Lecture de « ${f.name} »…`; text += "\n\n" + (await readFile(f, (m) => (status.textContent = `Lecture de « ${f.name} » : ${m}`))); }
     if (photos.length) text += "\n\n" + (await readPhotos(photos, (m) => (status.textContent = m)));
     if (pasted) text += "\n\n" + pasted;
-    const name = $("#pb-name").value.trim() || others[0]?.name || (photos.length ? `Photos du ${new Date().toLocaleDateString("fr-FR")}` : "Problèmes collés");
-    const items = [];
-    const parts = chunkText(text, 15000);
-    for (let i = 0; i < parts.length; i++) {
-      status.textContent = `Claude lit les problèmes (partie ${i + 1} sur ${parts.length})… cela peut prendre une minute.`;
-      const data = await SAMPLE.json(problemPrompt(parts[i], name), { modelTier: "complex", cache: false });
-      for (const pb of Array.isArray(data?.problems) ? data.problems : []) {
-        const pts = (Array.isArray(pb.parts) ? pb.parts : []).map((pt) => ({
-          id: "p" + rid(), prompt: String(pt.prompt || "").trim(), kind: pt.kind === "choice" ? "choice" : "number",
-          answer: Number(pt.answer), unit: String(pt.unit || ""), tolerance: Number(pt.tolerance) || null,
-          distractors: (Array.isArray(pt.distractors) ? pt.distractors : []).map(Number).filter(Number.isFinite),
-          choices: (Array.isArray(pt.choices) ? pt.choices : []).map(String), answerIndex: Number(pt.answerIndex) || 0,
-          solution: String(pt.solution || ""), solutionGiven: !!pt.solutionGiven,
-        })).filter((pt) => pt.prompt && (pt.kind === "choice" ? pt.choices.length >= 2 && pt.answerIndex < pt.choices.length : Number.isFinite(pt.answer)));
-        if (pts.length && pb.statement) items.push({ id: "b" + rid(), title: String(pb.title || ""), statement: String(pb.statement), page: Number(pb.page) || null, parts: pts });
-      }
-    }
-    if (!items.length) throw new Error("aucun problème trouvé dans ce document");
-    await verifyProblems(items, (m) => (status.textContent = m));
-    const doc = { id: "pb" + rid(), name, themeId: $("#pb-up-theme").value || "", createdAt: Date.now(), items };
-    await saveProblemDoc(doc);
-    S.problems.push(doc);
-    const nParts = items.reduce((n, pb) => n + pb.parts.length, 0);
-    const corrected = items.reduce((n, pb) => n + pb.parts.filter((pt) => pt.corrected).length, 0);
-    logTo(log, `✔ « ${name} » : ${items.length} problème(s), ${nParts} réponse(s) à trouver${corrected ? `, ${corrected} solution(s) rectifiée(s) par la vérification` : ""}.`, "good");
+    const name = $("#pb-name").value.trim() || others[0]?.name.replace(/\.[^.]+$/, "") || (photos.length ? `Photos du ${new Date().toLocaleDateString("fr-FR")}` : "Problèmes collés");
+    const res = await importProblems(text, name, $("#pb-up-theme").value, (m) => (status.textContent = m));
+    logTo(log, "✔ " + problemSummary(name, res), "good");
     pbFiles = []; addPbFiles([]); $("#pb-text").value = ""; $("#pb-name").value = "";
   } catch (e) {
     logTo(log, `✘ ${e.message || SAMPLE_ERRORS[e.code] || e.code}`, "bad");
@@ -1976,7 +2038,9 @@ function renderProblems() {
   const keep = $("#pb-theme").value, keepUp = $("#pb-up-theme").value;
   $("#pb-theme").innerHTML = opts("Tous les thèmes"); $("#pb-theme").value = keep;
   $("#pb-up-theme").innerHTML = opts("Sans thème"); $("#pb-up-theme").value = keepUp;
-  if (!S.problems.length) $("#pb-import").open = true;
+  if (!S.problems.length) { $("#pb-import").open = true; $("#pb-home").prepend($("#pb-import")); }
+  else $("#pb-start").after($("#pb-import"));
+  $("#pb-empty").classList.toggle("hidden", !!S.problems.length);
   $("#pb-list").innerHTML = S.problems.length
     ? S.problems.map((d) => {
         const nParts = d.items.reduce((n, pb) => n + pb.parts.length, 0);
@@ -2002,6 +2066,7 @@ $("#pb-list").addEventListener("click", async (e) => {
     if (!(await ask(`Supprimer « ${d.name} » et ses problèmes ?`, [["Annuler", false], ["Supprimer", true]]))) return;
     await write(col("problems").doc(del), "delete").catch(() => {});
     S.problems = S.problems.filter((x) => x.id !== del);
+    registerProblemQuestions(); reindex();
     renderProblems();
   }
 });
@@ -2200,6 +2265,8 @@ function renderHome() {
   $("#noel-toggle").checked = isNoel();
   $("#daily-goal").value = goal;
   $("#resume-box").classList.toggle("hidden", !(S.cur && S.cur.session));
+  const nQuiz = S.questions.filter((q) => q.origin === "quiz").length;
+  $("#exam-prof-info").textContent = `Seulement tes quiz de l'école (${nQuiz}) et les problèmes types du prof (${PROB_VQ.size}).`;
   const tod = themeOfTheDay();
   const hasDocs = S.sources.some((x) => x.kind !== "quiz") || S.questions.length;
   $("#start-box").classList.toggle("hidden", !!hasDocs);
@@ -2254,6 +2321,7 @@ function redoSchoolQuizzes({ themeId = "", sourceId = "" }) {
 }
 $("#all-btn").addEventListener("click", () => reviseAll());
 $("#exam-btn").addEventListener("click", () => startFullExam());
+$("#exam-prof-btn").addEventListener("click", () => startProfExam());
 $("#errors-btn").addEventListener("click", () => startQuiz("review", 20, []));
 $("#allquiz-btn").addEventListener("click", () => redoSchoolQuizzes({}));
 
@@ -2372,9 +2440,28 @@ async function reviseAll() {
 }
 
 /** Examen blanc : 80 questions, 3 heures ; complète la banque si elle en a moins de 80. */
+/** Lance un examen à partir d'une liste de questions (80 max, réparties entre les thèmes). */
+function startExamFrom(pool, title) {
+  const chosen = pickByTheme(pool, 80);
+  const durationMin = Math.round((chosen.length * 135) / 60);
+  const session = { id: "a" + rid(), mode: "exam", title, startedAt: Date.now(), durationSec: durationMin * 60,
+    items: chosen.map((q) => ({ q: q.id, o: q.origin === "quiz" ? q.choices.map((_, i) => i) : shuffle(q.choices.map((_, i) => i)) })) };
+  quiz = { session, idx: 0, answers: {}, flags: {}, feedback: {}, finished: false };
+  if (S.prog.showFr) { S.prog.showFr = false; saveProgress(); }
+  S.cur = quiz; saveCur(); openQuiz();
+}
+/** Examen du prof : uniquement les quiz de l'école et les problèmes types. */
+async function startProfExam() {
+  const pool = [...S.questions.filter((q) => q.origin === "quiz"), ...PROB_VQ.values()];
+  if (!pool.length) return toast("Ajoute d'abord tes quiz de l'école (Mes cours) et tes problèmes types (onglet Problèmes).", true);
+  const n = Math.min(80, pool.length);
+  const min = Math.round((n * 135) / 60);
+  if (!(await ask(`Examen du prof : ${n} questions (quiz de l'école + problèmes types), ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")}, correction à la fin.${pool.length < 80 ? ` Tu as ${pool.length} questions de ce type pour l'instant.` : ""} On y va ?`, [["Pas maintenant", false], ["Commencer", true]]))) return;
+  startExamFrom(pool, "Examen du prof");
+}
 async function startFullExam() {
-  const need = 80 - S.questions.length;
-  if (!(await ask("Examen blanc : 80 questions sur tous les thèmes, 3 heures, correction à la fin. Prête ou prêt ?", [["Pas maintenant", false], ["Commencer", true]]))) return;
+  const need = 80 - S.questions.length - PROB_VQ.size;
+  if (!(await ask("Examen complet : 80 questions sur tous les thèmes (questions de Claude, quiz et problèmes types), 3 heures, correction à la fin. On y va ?", [["Pas maintenant", false], ["Commencer", true]]))) return;
   const docs = contentDocs();
   if (need > 0 && docs.length && SAMPLE) {
     await withPrep(`Claude prépare ${need} questions pour compléter ton examen`, "Il pioche dans tous tes thèmes. Compte environ une minute pour 20 questions.", S.questions.length > 0, async (signal, onStatus) => {
@@ -2386,8 +2473,8 @@ async function startFullExam() {
       return made;
     });
   }
-  if (!S.questions.length) return toast("Ajoute d'abord tes cours et tes quiz dans « Mes cours ».", true);
-  startQuiz("exam", 80, [], 180);
+  if (!S.questions.length && !PROB_VQ.size) return toast("Ajoute d'abord tes cours et tes quiz dans « Mes cours ».", true);
+  startExamFrom([...S.questions, ...PROB_VQ.values()], "Examen complet");
 }
 
 // Préparation en arrière-plan : chaque cours ou livre reçoit des questions (8 par partie, entre 20 et 60),
@@ -2652,6 +2739,12 @@ $("#upload-form").addEventListener("submit", async (e) => {
     try {
       status.textContent = `Lecture de « ${it.name} »…`;
       const text = it.photos ? await readPhotos(it.photos, (m) => (status.textContent = m)) : it.text ?? (await readFile(it.file, (p) => (status.textContent = `Lecture de « ${it.name} » : ${p}`)));
+      if (kind === "problems") {
+        const pname = it.name.replace(/\.[^.]+$/, "");
+        const res = await importProblems(text, pname, $("#up-theme").value, (m) => (status.textContent = m));
+        logTo(log, `✔ ${problemSummary(pname, res)} Retrouve-les dans l'onglet « Problèmes ».`, "good");
+        continue;
+      }
       if (!text || text.trim().length < 20) throw new Error("aucun texte trouvé (PDF scanné ?)");
       const sourceId = "s" + rid();
       const chunks = chunkText(text);
@@ -2986,7 +3079,7 @@ function pickStratified(pool, count) {
 // catégorie disponible), puis équilibre les notions et privilégie les questions jamais vues.
 function pickMixed(pool, count) {
   if (pool.length <= count) return shuffle(pool);
-  const cat = (q) => (q.origin === "quiz" ? "quiz" : srcOf(q)?.kind === "book" ? "book" : "course");
+  const cat = (q) => (q.origin === "quiz" ? "quiz" : q.origin === "problem" ? "problem" : srcOf(q)?.kind === "book" ? "book" : "course");
   const groups = new Map();
   for (const q of pool) { const c = cat(q); if (!groups.has(c)) groups.set(c, []); groups.get(c).push(q); }
   const n = groups.size;
