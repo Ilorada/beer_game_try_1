@@ -312,6 +312,12 @@ details.panel > summary { cursor: pointer; list-style-position: outside; margin-
 #bg-pill { position: fixed; left: 16px; bottom: 16px; z-index: 35; background: var(--surface); box-shadow: var(--shadow); border-radius: 99px; padding: 8px 10px 8px 16px; display: flex; gap: 10px; align-items: center; font-size: 14px; font-weight: 700; color: var(--teal-deep); border: 2px solid var(--teal-soft); }
 #bg-pill .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--teal); animation: twinkle 1s ease-in-out infinite alternate; }
 @media (max-width: 720px) { #bg-pill { bottom: 84px; left: 10px; right: 10px; justify-content: space-between; } }
+.pb-part { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--bg); }
+.pb-part.ok { background: var(--good-soft); } .pb-part.ko { background: var(--bad-soft); }
+.pb-part .pb-ans { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pb-part input.pb-in { width: 200px; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pb-part .choices { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.pb-sol { white-space: pre-wrap; background: var(--surface); border-radius: 10px; padding: 10px 12px; font-size: 16px; }
 .picked { display: flex; flex-wrap: wrap; gap: 10px; }
 .picked:empty { display: none; }
 .picked figure { margin: 0; position: relative; width: 108px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
@@ -386,6 +392,7 @@ dialog .row { justify-content: flex-end; margin-top: 16px; }
   <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4-1-6 1-9z" fill="currentColor"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m-5 5l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-calc" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="7" y="5" width="10" height="4" rx="1" fill="currentColor"/><path d="M8 13h.01M12 13h.01M16 13h.01M8 17h.01M12 17h.01M16 17h.01" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
   <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
 </svg>
 <header>
@@ -398,6 +405,7 @@ dialog .row { justify-content: flex-end; margin-top: 16px; }
       <button type="button" data-view="home" aria-current="page"><svg><use href="#i-home"/></svg>Accueil</button>
       <button type="button" data-view="sources"><svg><use href="#i-doc"/></svg>Mes cours</button>
       <button type="button" data-view="bank"><svg><use href="#i-book"/></svg>Questions</button>
+      <button type="button" data-view="problems"><svg><use href="#i-calc"/></svg>Problèmes</button>
       <button type="button" data-view="lexicon"><svg><use href="#i-lang"/></svg>Lexique</button>
       <button type="button" data-view="history"><svg><use href="#i-chart"/></svg>Résultats</button>
     </nav>
@@ -668,6 +676,62 @@ dialog .row { justify-content: flex-end; margin-top: 16px; }
     </details>
     <div id="bank-list" class="stack"></div>
     <div><button type="button" id="bank-more" class="hidden">Afficher plus</button></div>
+  </section>
+
+  <!-- PROBLÈMES TYPES -->
+  <section id="view-problems" class="view" aria-labelledby="pb-title">
+    <div class="page-title"><span class="ico c-orange" style="background:var(--cs);color:var(--c)"><svg><use href="#i-calc"/></svg></span><h1 id="pb-title">Problèmes types</h1></div>
+    <div id="pb-home" class="stack">
+      <p class="lead">Les exercices de calcul donnés par ton prof. Tu réponds juste par un nombre (ou en QCM), avec ou sans chrono de 3 minutes par problème.</p>
+      <form id="pb-start" class="panel">
+        <div class="row">
+          <label class="field" for="pb-theme">Thème<select id="pb-theme"></select></label>
+          <label class="field" for="pb-count">Nombre de problèmes<select id="pb-count"><option value="5">5</option><option value="10" selected>10</option><option value="20">20</option><option value="all">Tous</option></select></label>
+        </div>
+        <div class="row">
+          <div class="seg" role="radiogroup" aria-label="Format des réponses">
+            <label><input type="radio" name="pbfmt" value="number" checked> Réponse chiffrée</label>
+            <label><input type="radio" name="pbfmt" value="choice"> QCM</label>
+            <label><input type="radio" name="pbfmt" value="mix"> Mélange</label>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Chrono">
+            <label><input type="radio" name="pbtime" value="on" checked> Chrono 3 min par problème</label>
+            <label><input type="radio" name="pbtime" value="off"> Sans chrono</label>
+          </div>
+        </div>
+        <div><button type="submit" class="fun" id="pb-go"><svg><use href="#i-calc"/></svg>Commencer</button></div>
+      </form>
+      <details class="panel" id="pb-import">
+        <summary><strong>Ajouter des problèmes types</strong> (PDF, Word, photos ou texte collé)</summary>
+        <div class="stack" style="margin-top:10px">
+          <label class="field" for="pb-up-theme" style="max-width:420px">Thème<select id="pb-up-theme"></select></label>
+          <label class="drop" id="pb-drop" for="pb-file">
+            <svg><use href="#i-upload"/></svg>
+            <strong>Clique ici, dépose tes fichiers, ou colle une image (Ctrl+V)</strong>
+            <span>Si le corrigé du prof est dans le document, il sera repris.</span>
+            <span id="pb-files"></span>
+          </label>
+          <input type="file" id="pb-file" multiple accept=".pdf,.docx,.txt,.md,image/*,.heic,.heif" class="hidden">
+          <label class="field" for="pb-name">Nom<input type="text" id="pb-name" placeholder="ex. Problèmes types, chapitre 6"></label>
+          <label class="field" for="pb-text">Ou colle le texte des problèmes<textarea id="pb-text" rows="6" placeholder="Colle ici les énoncés (et le corrigé si tu l'as)"></textarea></label>
+          <div class="row"><button type="button" class="primary" id="pb-add"><svg><use href="#i-upload"/></svg>Ajouter les problèmes</button><span id="pb-status" class="hint"></span></div>
+          <div id="pb-log" class="log"></div>
+        </div>
+      </details>
+      <h2>Mes problèmes</h2>
+      <div id="pb-list" class="list"></div>
+    </div>
+    <div id="pb-player" class="stack hidden">
+      <div class="quiz-top"><span id="pb-label"></span><span id="pb-timer" class="timer hidden"></span><button type="button" class="push small" id="pb-quit">Terminer</button></div>
+      <div class="progress"><div id="pb-bar"></div></div>
+      <article class="qcard c-orange" id="pb-card">
+        <div class="qhead" id="pb-meta"></div>
+        <p class="qtext" id="pb-statement"></p>
+        <div id="pb-parts" class="stack"></div>
+      </article>
+      <div class="quiz-nav"><span class="hint" id="pb-hint">Tape seulement le nombre (ex. 1.125 ou 1,125). Pas besoin de rédiger.</span><button type="button" class="primary" id="pb-next">Valider</button></div>
+    </div>
+    <div id="pb-result" class="stack hidden"></div>
   </section>
 
   <!-- LEXIQUE -->
@@ -1530,13 +1594,13 @@ function tutorContext(q, choiceOrig) {
     `Question : ${q.question}`,
     ...q.choices.map((c, j) => `${LETTERS[j]}) ${c}`),
     `Bonne réponse : ${LETTERS[q.answer]}) ${right}`,
-    mine === null ? "L'étudiant n'a pas répondu." : `Réponse de l'étudiant : ${LETTERS[Number(choiceOrig)]}) ${mine}${Number(choiceOrig) === q.answer ? " (juste)" : " (fausse)"}`,
+    q.studentText !== undefined ? `Réponse de l'étudiant : ${q.studentText || "(pas de réponse)"}` : mine === null ? "L'étudiant n'a pas répondu." : `Réponse de l'étudiant : ${LETTERS[Number(choiceOrig)]}) ${mine}${Number(choiceOrig) === q.answer ? " (juste)" : " (fausse)"}`,
     q.explanation ? `Explication déjà donnée : ${q.explanation}` : "",
   ].filter((x) => x !== "").join("\n");
 }
 async function sendAsk(box, text) {
   const qid = box.dataset.ask;
-  const q = S.qById.get(qid);
+  const q = S.qById.get(qid) || PROB_Q.get(qid);
   if (!q || !text.trim()) return;
   if (!SAMPLE) return toast("Claude n'est pas disponible dans cette vue.", true);
   const thread = askThreads.get(qid) || [];
@@ -1756,9 +1820,326 @@ function confetti(n = 80, rect = null) {
 }
 
 // ======================================================================
+// Problèmes types : énoncés recopiés, réponses chiffrées, chrono de 3 minutes
+// ======================================================================
+const PROB_Q = new Map(); // pour « Pose ta question » sur un problème
+S.problems = [];
+async function loadProblems() {
+  const snap = await withTimeout(col("problems").limit(500).get());
+  S.problems = snap.docs.map((d) => ({ id: d.id, ...structuredClone(d.data()) })).sort((a, b) => a.createdAt - b.createdAt);
+}
+const saveProblemDoc = (d) => write(col("problems").doc(d.id), "set", { name: d.name, themeId: d.themeId || "", createdAt: d.createdAt, items: d.items });
+
+// Lecture des nombres tapés : « 1 234,5 », « 1,234.5 », « 12 % », « $90,000 »…
+function parseNum(str) {
+  let t = String(str ?? "").trim().replace(/[\s\u00a0\u202f$€£%]/g, "");
+  if (!t) return NaN;
+  if (t.includes(",") && t.includes(".")) t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+  else if (/^-?\d{1,3}(,\d{3})+$/.test(t)) t = t.replace(/,/g, "");
+  else t = t.replace(",", ".");
+  return Number(t);
+}
+const fmtNum = (n) => (Number.isFinite(n) ? Number(n.toPrecision(10)).toLocaleString("fr-FR", { maximumFractionDigits: 6 }) : String(n));
+function numOk(given, part) {
+  // « 1,125 » peut vouloir dire 1,125 (virgule française) ou 1 125 (milliers anglais) : on accepte les deux lectures.
+  const raw = String(given ?? "").trim().replace(/[\s\u00a0\u202f$€£%]/g, "");
+  if (/^-?\d{1,3},\d{3}$/.test(raw) && numOk1(raw.replace(",", "."), part)) return true;
+  return numOk1(given, part);
+}
+function numOk1(given, part) {
+  const v = parseNum(given), a = Number(part.answer);
+  if (!Number.isFinite(v) || !Number.isFinite(a)) return false;
+  const tol = Number.isFinite(Number(part.tolerance)) && Number(part.tolerance) > 0 ? Number(part.tolerance) : Math.max(Math.abs(a) * 0.01, 0.005);
+  if (Math.abs(v - a) <= tol) return true;
+  // « 12 » pour 12 % quand la réponse est 0,12 (ou l'inverse)
+  if (part.unit && /%/.test(part.unit)) return Math.abs(v / 100 - a) <= tol / 100 || Math.abs(v * 100 - a) <= tol * 100;
+  return false;
+}
+
+function problemPrompt(chunk, name) {
+  return [
+    "Voici des « problèmes types » (exercices de calcul) d'un cours de supply chain et gestion des opérations, donnés par un professeur.",
+    "Pour CHAQUE problème du texte :",
+    "- recopie l'énoncé MOT POUR MOT dans sa langue d'origine (avec toutes les données chiffrées, tableaux recopiés ligne par ligne) ;",
+    "- découpe-le en sous-questions dont la réponse est UN SEUL NOMBRE (pas de rédaction) ; si l'énoncé pose plusieurs questions (a, b, c…), garde-les dans l'ordre ;",
+    "- pour une sous-question qui n'a pas de réponse chiffrée (choix d'une option, oui/non…), donne-la en QCM : « kind » = \"choice\", 2 à 4 « choices » et l'indice « answerIndex » ;",
+    "- si le corrigé du professeur est dans le texte, utilise SES résultats (« solutionGiven »: true) ; sinon résous toi-même avec rigueur, en refaisant chaque calcul (« solutionGiven »: false) ;",
+    "- « answer » : la valeur numérique exacte, sans unité ni séparateur de milliers (ex. 1.125) ; « unit » : l'unité à afficher (\"$\", \"unités\", \"%\", \"jours\"…) ou \"\" ; « tolerance » : l'écart accepté (ex. 0.01 pour un résultat arrondi au centième) ;",
+    "- « distractors » : 3 valeurs fausses mais plausibles (erreurs fréquentes des étudiants), différentes de la réponse ;",
+    "- « solution » : la résolution en français, étape par étape, courte (formule utilisée, puis calcul) ;",
+    "- « page » : le numéro du repère « [[Page N]] » qui précède l'énoncé (null s'il n'y en a pas).",
+    "N'invente aucun problème. Ignore ce qui n'est pas un exercice (consignes générales, cours).",
+    'Réponds uniquement avec un objet JSON : {"problems":[{"title":"…","statement":"…","page":1,"parts":[{"prompt":"…","kind":"number","answer":0,"unit":"","tolerance":0.01,"distractors":[0,0,0],"choices":[],"answerIndex":0,"solution":"…","solutionGiven":false}]}]}',
+    `\n=== DOCUMENT : « ${name} » ===\n${chunk}\n=== FIN ===`,
+  ].join("\n");
+}
+
+/** Résout les sous-questions sans voir les premières réponses ; garde la majorité sur 2 ou 3 résolutions. */
+async function verifyProblems(items, onStatus) {
+  const todo = items.filter((pb) => pb.parts.some((pt) => !pt.solutionGiven));
+  for (let i = 0; i < todo.length; i += 4) {
+    const group = todo.slice(i, i + 4);
+    onStatus?.(`Vérification des solutions : ${Math.min(i + 4, todo.length)} sur ${todo.length}`);
+    const solve = async () => {
+      const r = await SAMPLE.json([
+        "Résous ces exercices de supply chain avec rigueur : refais chaque calcul pas à pas, en interne. Donne pour chaque sous-question la valeur numérique (sans unité) ou, pour un QCM, l'indice de l'option.",
+        'Réponds uniquement avec un objet JSON : {"answers":[{"p":0,"k":0,"value":0}]}',
+        "",
+        group.map((pb, p) => `Exercice ${p} : ${pb.statement}\n${pb.parts.map((pt, k) => `  Sous-question ${k} : ${pt.prompt}${pt.kind === "choice" ? "\n" + pt.choices.map((c, j) => `    ${j}) ${c}`).join("\n") : ""}`).join("\n")}`).join("\n\n"),
+      ].join("\n"), { modelTier: "complex", cache: false });
+      const m = new Map();
+      for (const a of Array.isArray(r?.answers) ? r.answers : []) m.set(`${a.p}-${a.k}`, Number(a.value));
+      return m;
+    };
+    let second;
+    try { second = await solve(); } catch (e) { if (FATAL.has(e?.code)) return; continue; }
+    const same = (pt, v) => (pt.kind === "choice" ? v === pt.answerIndex : numOk(String(v), pt));
+    const disagreements = [];
+    group.forEach((pb, p) => pb.parts.forEach((pt, k) => {
+      if (pt.solutionGiven) return;
+      const v = second.get(`${p}-${k}`);
+      if (v === undefined || !Number.isFinite(v)) return;
+      if (same(pt, v)) pt.verified = true; else disagreements.push({ pt, v, key: `${p}-${k}` });
+    }));
+    if (disagreements.length) {
+      let third = null;
+      try { third = await solve(); } catch {}
+      for (const d of disagreements) {
+        const v3 = third?.get(d.key);
+        if (v3 !== undefined && same(d.pt, v3)) { d.pt.verified = true; continue; } // 2 résolutions sur 3 confirment
+        if (v3 !== undefined && (d.pt.kind === "choice" ? v3 === d.v : numOk(String(v3), { ...d.pt, answer: d.v }))) {
+          // Les deux vérifications concordent contre la première : on prend leur résultat.
+          if (d.pt.kind === "choice") d.pt.answerIndex = d.v; else d.pt.answer = d.v;
+          d.pt.verified = true; d.pt.corrected = true;
+        } else d.pt.disputed = true;
+      }
+    }
+  }
+}
+
+let pbFiles = [];
+function addPbFiles(files) { pbFiles.push(...files); $("#pb-files").textContent = pbFiles.length ? `${pbFiles.length} fichier(s) prêt(s) : ${pbFiles.map((f) => f.name).join(", ")}` : ""; }
+$("#pb-file").addEventListener("change", (e) => { addPbFiles([...e.target.files]); e.target.value = ""; });
+const pbDrop = $("#pb-drop");
+["dragover", "dragenter"].forEach((ev) => pbDrop.addEventListener(ev, (e) => { e.preventDefault(); pbDrop.classList.add("over"); }));
+["dragleave", "drop"].forEach((ev) => pbDrop.addEventListener(ev, () => pbDrop.classList.remove("over")));
+pbDrop.addEventListener("drop", (e) => { e.preventDefault(); addPbFiles([...e.dataTransfer.files]); });
+
+$("#pb-add").addEventListener("click", async () => {
+  if (!SAMPLE) return toast("Claude n'est pas disponible dans cette vue.", true);
+  const pasted = $("#pb-text").value.trim();
+  if (!pbFiles.length && !pasted) return toast("Choisis un fichier, colle une image ou colle le texte des problèmes.", true);
+  const btn = $("#pb-add"), status = $("#pb-status"), log = $("#pb-log");
+  btn.disabled = true;
+  try {
+    const photos = pbFiles.filter(isImageFile), others = pbFiles.filter((f) => !isImageFile(f));
+    let text = "";
+    for (const f of others) { status.textContent = `Lecture de « ${f.name} »…`; text += "\n\n" + (await readFile(f, (m) => (status.textContent = `Lecture de « ${f.name} » : ${m}`))); }
+    if (photos.length) text += "\n\n" + (await readPhotos(photos, (m) => (status.textContent = m)));
+    if (pasted) text += "\n\n" + pasted;
+    const name = $("#pb-name").value.trim() || others[0]?.name || (photos.length ? `Photos du ${new Date().toLocaleDateString("fr-FR")}` : "Problèmes collés");
+    const items = [];
+    const parts = chunkText(text, 15000);
+    for (let i = 0; i < parts.length; i++) {
+      status.textContent = `Claude lit les problèmes (partie ${i + 1} sur ${parts.length})… cela peut prendre une minute.`;
+      const data = await SAMPLE.json(problemPrompt(parts[i], name), { modelTier: "complex", cache: false });
+      for (const pb of Array.isArray(data?.problems) ? data.problems : []) {
+        const pts = (Array.isArray(pb.parts) ? pb.parts : []).map((pt) => ({
+          id: "p" + rid(), prompt: String(pt.prompt || "").trim(), kind: pt.kind === "choice" ? "choice" : "number",
+          answer: Number(pt.answer), unit: String(pt.unit || ""), tolerance: Number(pt.tolerance) || null,
+          distractors: (Array.isArray(pt.distractors) ? pt.distractors : []).map(Number).filter(Number.isFinite),
+          choices: (Array.isArray(pt.choices) ? pt.choices : []).map(String), answerIndex: Number(pt.answerIndex) || 0,
+          solution: String(pt.solution || ""), solutionGiven: !!pt.solutionGiven,
+        })).filter((pt) => pt.prompt && (pt.kind === "choice" ? pt.choices.length >= 2 && pt.answerIndex < pt.choices.length : Number.isFinite(pt.answer)));
+        if (pts.length && pb.statement) items.push({ id: "b" + rid(), title: String(pb.title || ""), statement: String(pb.statement), page: Number(pb.page) || null, parts: pts });
+      }
+    }
+    if (!items.length) throw new Error("aucun problème trouvé dans ce document");
+    await verifyProblems(items, (m) => (status.textContent = m));
+    const doc = { id: "pb" + rid(), name, themeId: $("#pb-up-theme").value || "", createdAt: Date.now(), items };
+    await saveProblemDoc(doc);
+    S.problems.push(doc);
+    const nParts = items.reduce((n, pb) => n + pb.parts.length, 0);
+    const corrected = items.reduce((n, pb) => n + pb.parts.filter((pt) => pt.corrected).length, 0);
+    logTo(log, `✔ « ${name} » : ${items.length} problème(s), ${nParts} réponse(s) à trouver${corrected ? `, ${corrected} solution(s) rectifiée(s) par la vérification` : ""}.`, "good");
+    pbFiles = []; addPbFiles([]); $("#pb-text").value = ""; $("#pb-name").value = "";
+  } catch (e) {
+    logTo(log, `✘ ${e.message || SAMPLE_ERRORS[e.code] || e.code}`, "bad");
+  }
+  status.textContent = "";
+  btn.disabled = false;
+  renderProblems();
+});
+
+function renderProblems() {
+  const opts = (sel) => `<option value="">${sel}</option>` + S.themes.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
+  const keep = $("#pb-theme").value, keepUp = $("#pb-up-theme").value;
+  $("#pb-theme").innerHTML = opts("Tous les thèmes"); $("#pb-theme").value = keep;
+  $("#pb-up-theme").innerHTML = opts("Sans thème"); $("#pb-up-theme").value = keepUp;
+  if (!S.problems.length) $("#pb-import").open = true;
+  $("#pb-list").innerHTML = S.problems.length
+    ? S.problems.map((d) => {
+        const nParts = d.items.reduce((n, pb) => n + pb.parts.length, 0);
+        let seen = 0, wrong = 0;
+        for (const pb of d.items) for (const pt of pb.parts) { const st = statOf(pt.id); seen += st[0]; wrong += st[1]; }
+        return `<div><span class="grow"><strong>${esc(d.name)}</strong><small>${themeById(d.themeId)?.name ? esc(themeById(d.themeId).name) + " · " : ""}${d.items.length} problème(s) · ${nParts} réponse(s)${seen ? ` · ${Math.round(Math.max(0, 1 - wrong / seen) * 100)} % de réussite` : ""}</small></span>
+          <select class="small" data-pbtheme="${d.id}" aria-label="Thème" style="width:auto;max-width:200px">${themeOptions(d.themeId || "")}</select>
+          <button type="button" class="small primary" data-pbplay="${d.id}">S'entraîner</button>
+          <button type="button" class="small" data-pbdel="${d.id}">Supprimer</button></div>`;
+      }).join("")
+    : `<div class="hint">Aucun problème pour l'instant : ajoute ceux de ton prof ci-dessus.</div>`;
+  $("#pb-go").disabled = !S.problems.length;
+}
+$("#pb-list").addEventListener("change", (e) => {
+  const id = e.target.dataset.pbtheme; if (!id) return;
+  const d = S.problems.find((x) => x.id === id); d.themeId = e.target.value; saveProblemDoc(d).catch(() => {}); renderProblems();
+});
+$("#pb-list").addEventListener("click", async (e) => {
+  const play = e.target.dataset.pbplay, del = e.target.dataset.pbdel;
+  if (play) return startProblems({ docId: play });
+  if (del) {
+    const d = S.problems.find((x) => x.id === del);
+    if (!(await ask(`Supprimer « ${d.name} » et ses problèmes ?`, [["Annuler", false], ["Supprimer", true]]))) return;
+    await write(col("problems").doc(del), "delete").catch(() => {});
+    S.problems = S.problems.filter((x) => x.id !== del);
+    renderProblems();
+  }
+});
+
+// ----- Lecteur de problèmes -----
+let pb = null, pbTimer = null;
+$("#pb-start").addEventListener("submit", (e) => { e.preventDefault(); startProblems({ themeId: $("#pb-theme").value }); });
+function startProblems({ themeId = "", docId = "" }) {
+  let list = [];
+  for (const d of S.problems) if ((!docId || d.id === docId) && (!themeId || d.themeId === themeId)) for (const it of d.items) list.push({ doc: d, it });
+  if (!list.length) return toast("Aucun problème pour cette sélection.", true);
+  // Les moins réussis d'abord, puis au hasard.
+  const rate = (x) => x.it.parts.reduce((n, pt) => n + statOf(pt.id)[1] - statOf(pt.id)[0] * 0.01, 0);
+  list = shuffle(list).sort((a, b) => rate(b) - rate(a));
+  const n = $("#pb-count").value === "all" || docId ? list.length : Number($("#pb-count").value);
+  const fmt = document.querySelector('input[name="pbfmt"]:checked').value;
+  pb = {
+    list: list.slice(0, n), idx: 0, timed: document.querySelector('input[name="pbtime"]:checked').value === "on",
+    fmt, answers: {}, checked: false, results: [], kinds: {},
+  };
+  $("#pb-home").classList.add("hidden"); $("#pb-result").classList.add("hidden"); $("#pb-player").classList.remove("hidden");
+  window.scrollTo(0, 0);
+  renderProblem();
+}
+function partMode(pt) {
+  if (pt.kind === "choice") return "choice";
+  if (pb.fmt === "choice" && pt.distractors?.length >= 2) return "choice";
+  if (pb.fmt === "mix" && pt.distractors?.length >= 2) return (pb.kinds[pt.id] ||= Math.random() < 0.5 ? "choice" : "number");
+  return "number";
+}
+function partChoices(pt) {
+  if (pt.kind === "choice") return pt.choices.map((c, i) => ({ label: c, value: i }));
+  if (!pb.kinds["opts-" + pt.id]) pb.kinds["opts-" + pt.id] = shuffle([pt.answer, ...pt.distractors.filter((d) => !numOk(String(d), pt)).slice(0, 3)]);
+  return pb.kinds["opts-" + pt.id].map((v) => ({ label: `${fmtNum(v)}${pt.unit ? " " + pt.unit : ""}`, value: v }));
+}
+function renderProblem() {
+  clearInterval(pbTimer);
+  const { doc, it } = pb.list[pb.idx];
+  pb.checked = false; pb.answers = {};
+  $("#pb-label").textContent = `Problème ${pb.idx + 1} sur ${pb.list.length}`;
+  $("#pb-bar").style.width = `${(pb.idx / pb.list.length) * 100}%`;
+  $("#pb-meta").innerHTML = `${themePill(doc.themeId)}<span class="pill amber">Problème type « ${esc(doc.name)} »${it.page ? `, p. ${it.page}` : ""}</span>${it.title ? `<span class="pill plain">${esc(it.title)}</span>` : ""}`;
+  $("#pb-statement").textContent = it.statement;
+  $("#pb-parts").innerHTML = it.parts.map((pt, k) => {
+    const mode = partMode(pt);
+    const label = it.parts.length > 1 ? `${String.fromCharCode(97 + k)}) ` : "";
+    return `<div class="pb-part" data-part="${pt.id}"><strong>${label}${esc(pt.prompt)}</strong>
+      ${mode === "choice"
+        ? `<div class="choices">${partChoices(pt).map((c, i) => `<button type="button" class="choice" data-pbchoice="${i}"><span class="key">${LETTERS[i]}</span><span>${esc(c.label)}</span></button>`).join("")}</div>`
+        : `<div class="pb-ans"><input type="text" inputmode="decimal" class="pb-in" aria-label="Ta réponse" autocomplete="off" placeholder="Ta réponse">${pt.unit ? `<span class="hint">${esc(pt.unit)}</span>` : ""}</div>`}
+      <div class="pb-out"></div></div>`;
+  }).join("");
+  $("#pb-next").textContent = "Valider";
+  $("#pb-hint").classList.remove("hidden");
+  $("#pb-parts .pb-in")?.focus();
+  $("#pb-timer").classList.toggle("hidden", !pb.timed);
+  if (pb.timed) {
+    const end = Date.now() + 180000;
+    const tickPb = () => {
+      const left = Math.max(0, Math.round((end - Date.now()) / 1000));
+      $("#pb-timer").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+      $("#pb-timer").classList.toggle("urgent", left <= 30);
+      if (left <= 0) { clearInterval(pbTimer); if (!pb.checked) { toast("Temps écoulé : voici la correction."); checkProblem(); } }
+    };
+    tickPb();
+    pbTimer = setInterval(tickPb, 500);
+  }
+}
+$("#pb-parts").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pbchoice]");
+  if (!b || pb.checked) return;
+  const part = b.closest(".pb-part");
+  part.querySelectorAll(".choice").forEach((x) => x.classList.toggle("selected", x === b));
+  pb.answers[part.dataset.part] = Number(b.dataset.pbchoice);
+});
+$("#pb-parts").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches(".pb-in")) { e.preventDefault(); $("#pb-next").click(); } });
+function checkProblem() {
+  clearInterval(pbTimer);
+  pb.checked = true;
+  const { doc, it } = pb.list[pb.idx];
+  for (const pt of it.parts) {
+    const el = $(`.pb-part[data-part="${pt.id}"]`);
+    const mode = partMode(pt);
+    let ok, given;
+    if (mode === "choice") {
+      const opts = partChoices(pt), i = pb.answers[pt.id];
+      given = i === undefined ? "" : opts[i].label;
+      ok = i !== undefined && (pt.kind === "choice" ? opts[i].value === pt.answerIndex : numOk(String(opts[i].value), pt));
+      const rightIdx = opts.findIndex((o) => (pt.kind === "choice" ? o.value === pt.answerIndex : numOk(String(o.value), pt)));
+      el.querySelectorAll(".choice").forEach((x, j) => { x.disabled = true; if (j === rightIdx) x.classList.add("right"); else if (j === i) x.classList.add("wrong"); });
+    } else {
+      const inp = el.querySelector(".pb-in");
+      given = inp.value.trim();
+      ok = given !== "" && numOk(given, pt);
+      inp.disabled = true;
+    }
+    record(pt.id, ok);
+    pb.results.push({ ok, given, pt, doc, it });
+    el.classList.add(ok ? "ok" : "ko");
+    const rightTxt = pt.kind === "choice" ? pt.choices[pt.answerIndex] : `${fmtNum(pt.answer)}${pt.unit ? " " + pt.unit : ""}`;
+    PROB_Q.set(pt.id, { id: pt.id, question: `${it.statement}\n\nSous-question : ${pt.prompt}`, choices: [rightTxt], answer: 0, explanation: pt.solution, studentText: given });
+    el.querySelector(".pb-out").innerHTML = `<strong>${ok ? cheer() : given === "" ? `Pas de réponse : c'était ${esc(rightTxt)}` : `Pas tout à fait : la bonne réponse est ${esc(rightTxt)}`}</strong>
+      ${pt.solution ? `<div class="pb-sol">${esc(pt.solution)}</div>` : ""}
+      ${pt.solutionGiven ? '<small>Corrigé du prof.</small>' : pt.disputed ? '<small>Deux résolutions de Claude ne donnent pas le même résultat : en cas de doute, pose ta question.</small>' : ""}
+      ${askBox(pt.id, "")}`;
+  }
+  if (it.parts.every((pt) => pb.results.find((r) => r.pt === pt)?.ok)) confetti(40);
+  $("#pb-next").textContent = pb.idx < pb.list.length - 1 ? "Problème suivant →" : "Voir le bilan";
+  $("#pb-hint").classList.add("hidden");
+}
+$("#pb-next").addEventListener("click", () => {
+  if (!pb.checked) return checkProblem();
+  if (pb.idx < pb.list.length - 1) { pb.idx++; renderProblem(); window.scrollTo(0, 0); }
+  else finishProblems();
+});
+$("#pb-quit").addEventListener("click", async () => {
+  if (await ask("Terminer les problèmes maintenant et voir le bilan ?", [["Continuer", false], ["Terminer", true]])) { if (!pb.checked) clearInterval(pbTimer); finishProblems(); }
+});
+function finishProblems() {
+  clearInterval(pbTimer);
+  const ok = pb.results.filter((r) => r.ok).length, total = pb.results.length;
+  const pct = total ? ok / total : 0;
+  $("#pb-player").classList.add("hidden");
+  const box = $("#pb-result");
+  box.classList.remove("hidden");
+  box.innerHTML = `<div class="tiles"><div class="tile ${pct >= 0.7 ? "c-good" : pct >= 0.5 ? "c-sun" : "c-bad"}"><b>${ok} / ${total}</b><span>réponses justes</span></div><div class="tile c-orange"><b>${pb.idx + (pb.checked ? 1 : 0)}</b><span>problème(s) faits</span></div></div>
+    <div class="row"><button type="button" class="fun" id="pb-again">Refaire une série</button><button type="button" id="pb-back">Retour aux problèmes</button></div>
+    <div class="stack">${pb.results.map((r) => `<div class="panel corr ${r.ok ? "ok" : "wrong"}"><small>${esc(r.doc.name)}</small><strong>${esc(r.pt.prompt)}</strong><span>Ta réponse : ${esc(r.given || "—")} · Bonne réponse : <strong>${esc(r.pt.kind === "choice" ? r.pt.choices[r.pt.answerIndex] : fmtNum(r.pt.answer) + (r.pt.unit ? " " + r.pt.unit : ""))}</strong></span>${r.ok ? "" : `<div class="pb-sol">${esc(r.pt.solution)}</div>`}</div>`).join("")}</div>`;
+  if (pct >= 0.7 && total) confetti(100);
+  $("#pb-again").onclick = () => { box.classList.add("hidden"); $("#pb-home").classList.remove("hidden"); $("#pb-start").requestSubmit(); };
+  $("#pb-back").onclick = () => { box.classList.add("hidden"); $("#pb-home").classList.remove("hidden"); renderProblems(); };
+  window.scrollTo(0, 0);
+}
+
+// ======================================================================
 // Navigation
 // ======================================================================
-const RENDER = { lexicon: renderLexicon, home: renderHome, sources: renderSources, generate: renderGenerate, practice: renderPractice, exam: () => { $("#ex-themes").innerHTML = themeChecks("extheme"); }, bank: () => renderBank(true), history: renderHistory };
+const RENDER = { problems: renderProblems, lexicon: renderLexicon, home: renderHome, sources: renderSources, generate: renderGenerate, practice: renderPractice, exam: () => { $("#ex-themes").innerHTML = themeChecks("extheme"); }, bank: () => renderBank(true), history: renderHistory };
 function setView(id) {
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + id));
   document.querySelectorAll("#nav button").forEach((b) => (b.dataset.view === id ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
@@ -2228,6 +2609,7 @@ document.addEventListener("paste", (e) => {
   if (e.target.closest?.("input, textarea") && !imgs.length) return;
   e.preventDefault();
   const named = imgs.map((f) => new File([f], `image-collee-${++pasteCount}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`, { type: f.type, lastModified: Date.now() + pasteCount }));
+  if ($("#view-problems").classList.contains("active")) { $("#pb-import").open = true; addPbFiles(named); toast(`${named.length} image(s) collée(s) : clique sur « Ajouter les problèmes ».`); return; }
   if (!$("#view-sources").classList.contains("active")) { setView("sources"); renderSources(); }
   addPicked(named);
   toast(`${named.length} image${named.length > 1 ? "s" : ""} collée${named.length > 1 ? "s" : ""}. Choisis « Cours » ou « Quiz », puis clique sur « Ajouter ».`);
@@ -2990,6 +3372,7 @@ $("#history").addEventListener("click", (e) => { const id = e.target.dataset.ope
     DB = db;
     ROOT = db.doc(`data/users/${uid}/app`);
     await loadAll();
+    await loadProblems().catch(() => {});
     setNoel(S.prog.noel !== false);
     restoreCountPrefs();
     msg.remove();
