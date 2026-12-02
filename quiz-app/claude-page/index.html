@@ -340,6 +340,7 @@ details.panel > summary { cursor: pointer; list-style-position: outside; margin-
 .pb-part .pb-ans { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pb-part input.pb-in { width: 200px; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pb-part .choices { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.pb-givens { background: var(--sun-soft); border-radius: 10px; padding: 8px 12px; font-size: 15px; font-variant-numeric: tabular-nums; }
 .pb-sol { white-space: pre-wrap; background: var(--surface); border-radius: 10px; padding: 10px 12px; font-size: 16px; }
 .picked { display: flex; flex-wrap: wrap; gap: 10px; }
 .picked:empty { display: none; }
@@ -727,6 +728,7 @@ dialog .row { justify-content: flex-end; margin-top: 16px; }
             <label><input type="radio" name="pbtime" value="off"> Sans chrono</label>
           </div>
         </div>
+        <label class="flag" for="pb-simple" style="color:var(--ink)"><input type="checkbox" id="pb-simple" checked> Calculatrice simple (collège) <small>: les calculs trop longs (sommes, régression, écart-type…) te sont donnés, tu fais l'analyse et la fin du calcul</small></label>
         <div class="row"><button type="submit" class="fun" id="pb-go"><svg><use href="#i-calc"/></svg>Commencer</button><span class="hint" id="pb-empty">Ajoute d'abord ton PDF de problèmes avec « Ajouter des problèmes types ».</span></div>
       </form>
       <details class="panel" id="pb-import">
@@ -2122,6 +2124,7 @@ function renderProblems() {
       }).join("")
     : `<div class="hint">Aucun problème pour l'instant : ajoute ceux de ton prof ci-dessus.</div>`;
   $("#pb-go").disabled = !S.problems.length;
+  if (S.prog.pbSimple === false) $("#pb-simple").checked = false;
 }
 $("#pb-list").addEventListener("change", (e) => {
   const id = e.target.dataset.pbtheme; if (!id) return;
@@ -2155,11 +2158,52 @@ function startProblems({ themeId = "", docId = "" }) {
   const fmt = document.querySelector('input[name="pbfmt"]:checked').value;
   pb = {
     list: list.slice(0, n), idx: 0, timed: document.querySelector('input[name="pbtime"]:checked').value === "on",
-    fmt, answers: {}, checked: false, results: [], kinds: {},
+    fmt, answers: {}, checked: false, results: [], kinds: {}, simple: $("#pb-simple").checked, cur: [],
   };
+  S.prog.pbSimple = pb.simple; saveProgress();
   $("#pb-home").classList.add("hidden"); $("#pb-result").classList.add("hidden"); $("#pb-player").classList.remove("hidden");
   window.scrollTo(0, 0);
   renderProblem();
+}
+// ----- Calculatrice simple (collège) -----
+// Pour chaque sous-question trop lourde à la main, Claude fournit les résultats intermédiaires (« givens »)
+// ou la change en question d'analyse. Fait une seule fois par problème, puis enregistré.
+async function ensureSimple(doc, it) {
+  if (it.parts.every((pt) => pt.simple) || !SAMPLE) return;
+  const r = await SAMPLE.json([
+    "Un étudiant passe un examen de supply chain avec une simple calculatrice de collège : + − × ÷, x², √ et mémoire seulement (pas de fonctions statistiques, pas de régression, pas de tableur). Il a environ 3 minutes par problème.",
+    "Pour chaque sous-question, dis si elle se fait raisonnablement à la main dans ces conditions (« feasible »).",
+    "Si ce n'est pas le cas (sommes sur beaucoup de données, régression, écart-type, corrélation, calculs répétitifs…) :",
+    "- mets dans « givens » les résultats intermédiaires longs, calculés avec soin et VÉRIFIÉS (ex. « n = 12 ; Σx = 132 ; Σy = 27.1 ; Σxy = 327.2 ; Σx² = 1,796 ; x̄ = 11 ; ȳ = 2.26 »), pour qu'il ne reste que l'analyse et quelques opérations simples ;",
+    "- ne mets JAMAIS la réponse finale elle-même dans « givens » ;",
+    "- garde la même question (« prompt » vide) et la même réponse si elle reste chiffrée ; sinon transforme-la en question d'analyse en QCM (« kind »: \"choice\", 3 ou 4 « choices », « answerIndex ») qui teste la compréhension : quelle formule utiliser, comment interpréter le résultat…",
+    "- « solution » : la résolution courte en anglais à partir des valeurs données.",
+    "Rédige « givens », « prompt » et « choices » en anglais ; un « prompt » réécrit commence par la numérotation du professeur (ex. « (b) »).",
+    'Réponds uniquement avec un objet JSON : {"parts":[{"k":0,"feasible":true},{"k":1,"feasible":false,"givens":"…","prompt":"","kind":"number","answer":0,"choices":[],"answerIndex":0,"solution":"…"}]}',
+    "",
+    `ÉNONCÉ :\n${it.statement}`,
+    "",
+    it.parts.map((pt, k) => `Sous-question ${k} : ${pt.prompt}${pt.kind === "choice" ? " (QCM : " + pt.choices.join(" / ") + ")" : ` (réponse attendue : ${pt.answer}${pt.unit ? " " + pt.unit : ""})`}`).join("\n"),
+  ].join("\n"), { modelTier: "complex", cache: false });
+  const byK = new Map((Array.isArray(r?.parts) ? r.parts : []).map((x) => [Number(x.k), x]));
+  it.parts.forEach((pt, k) => {
+    const x = byK.get(k);
+    if (!x || x.feasible !== false) { pt.simple = { feasible: true }; return; }
+    const kind = x.kind === "choice" && Array.isArray(x.choices) && x.choices.length >= 2 ? "choice" : "number";
+    pt.simple = { feasible: false, givens: String(x.givens || ""), prompt: String(x.prompt || ""), kind, solution: String(x.solution || "") };
+    if (kind === "choice") { pt.simple.choices = x.choices.map(String); pt.simple.answerIndex = Math.min(x.choices.length - 1, Math.max(0, Number(x.answerIndex) || 0)); }
+    else if (Number.isFinite(Number(x.answer)) && !numOk(String(x.answer), pt)) pt.simple.answer = Number(x.answer);
+  });
+  await saveProblemDoc(doc).catch(() => {});
+}
+/** La sous-question telle qu'elle est posée dans cette série (version « calculatrice simple » si besoin). */
+function effPart(pt) {
+  const s = pb.simple && pt.simple && pt.simple.feasible === false ? pt.simple : null;
+  if (!s) return pt;
+  const e = { ...pt, givens: s.givens, prompt: s.prompt || pt.prompt, solution: s.solution || pt.solution };
+  if (s.kind === "choice") Object.assign(e, { kind: "choice", choices: s.choices, answerIndex: s.answerIndex });
+  else if (s.answer !== undefined) e.answer = s.answer;
+  return e;
 }
 function partMode(pt) {
   if (pt.kind === "choice") return "choice";
@@ -2221,19 +2265,33 @@ function statementHTML(text) {
   flush();
   return out.join("");
 }
-function renderProblem() {
+let pbRenderToken = 0;
+async function renderProblem() {
   clearInterval(pbTimer);
+  const token = ++pbRenderToken;
   const { doc, it } = pb.list[pb.idx];
   pb.checked = false; pb.answers = {};
+  if (pb.simple && !it.parts.every((pt) => pt.simple) && SAMPLE) {
+    $("#pb-label").textContent = `Problème ${pb.idx + 1} sur ${pb.list.length}`;
+    $("#pb-statement").innerHTML = statementHTML(it.statement); markScrollTables();
+    $("#pb-orig").innerHTML = "";
+    $("#pb-parts").innerHTML = `<div class="notice">Claude prépare les calculs longs pour ta calculatrice simple… (une seule fois par problème)</div>`;
+    $("#pb-next").disabled = true; $("#pb-timer").classList.add("hidden");
+    try { await ensureSimple(doc, it); } catch (e) { toast("Préparation impossible pour le moment : le problème est posé tel quel.", true); }
+    $("#pb-next").disabled = false;
+    if (token !== pbRenderToken) return;
+  }
+  pb.cur = it.parts.map(effPart);
   $("#pb-label").textContent = `Problème ${pb.idx + 1} sur ${pb.list.length}`;
   $("#pb-bar").style.width = `${(pb.idx / pb.list.length) * 100}%`;
   $("#pb-meta").innerHTML = `${themePill(doc.themeId)}<span class="pill amber">Problème type « ${esc(doc.name)} »${it.page ? `, p. ${it.page}` : ""}</span>`;
   $("#pb-orig").innerHTML = origPagesHTML(doc.pageImgs, it.page);
   $("#pb-statement").innerHTML = statementHTML(it.statement);
   markScrollTables();
-  $("#pb-parts").innerHTML = it.parts.map((pt, k) => {
+  $("#pb-parts").innerHTML = pb.cur.map((pt, k) => {
     const mode = partMode(pt);
     return `<div class="pb-part" data-part="${pt.id}"><div class="pb-q"><span class="pb-num">${k + 1}</span><span>${esc(pt.prompt)}</span></div>
+      ${pt.givens ? `<div class="pb-givens"><strong>Calculs longs déjà faits pour toi :</strong> ${esc(pt.givens)}</div>` : ""}
       ${mode === "choice"
         ? `<div class="choices">${partChoices(pt).map((c, i) => `<button type="button" class="choice" data-pbchoice="${i}"><span class="key">${LETTERS[i]}</span><span>${esc(c.label)}</span></button>`).join("")}</div>`
         : `<div class="pb-ans"><input type="text" inputmode="decimal" class="pb-in" aria-label="Ta réponse" autocomplete="off" placeholder="Ta réponse">${pt.unit ? `<span class="hint">${esc(pt.unit)}</span>` : ""}</div>`}
@@ -2267,7 +2325,7 @@ function checkProblem() {
   clearInterval(pbTimer);
   pb.checked = true;
   const { doc, it } = pb.list[pb.idx];
-  for (const pt of it.parts) {
+  for (const pt of pb.cur) {
     const el = $(`.pb-part[data-part="${pt.id}"]`);
     const mode = partMode(pt);
     let ok, given;
@@ -2287,13 +2345,13 @@ function checkProblem() {
     pb.results.push({ ok, given, pt, doc, it });
     el.classList.add(ok ? "ok" : "ko");
     const rightTxt = pt.kind === "choice" ? pt.choices[pt.answerIndex] : `${fmtNum(pt.answer)}${pt.unit ? " " + pt.unit : ""}`;
-    PROB_Q.set(pt.id, { id: pt.id, question: `${it.statement}\n\nSous-question : ${pt.prompt}`, choices: [rightTxt], answer: 0, explanation: pt.solution, studentText: given });
+    PROB_Q.set(pt.id, { id: pt.id, question: `${it.statement}\n\nSous-question : ${pt.prompt}${pt.givens ? "\nValeurs fournies à l'étudiant (calculatrice simple) : " + pt.givens : ""}`, choices: [rightTxt], answer: 0, explanation: pt.solution, studentText: given });
     el.querySelector(".pb-out").innerHTML = `<strong>${ok ? cheer() : given === "" ? `Pas de réponse : c'était ${esc(rightTxt)}` : `Pas tout à fait : la bonne réponse est ${esc(rightTxt)}`}</strong>
       ${pt.solution ? `<div class="pb-sol">${esc(pt.solution)}</div>` : ""}
       ${pt.solutionGiven ? '<small>Corrigé du prof.</small>' : pt.disputed ? '<small>Deux résolutions de Claude ne donnent pas le même résultat : en cas de doute, pose ta question.</small>' : ""}
       ${askBox(pt.id, "")}`;
   }
-  if (it.parts.every((pt) => pb.results.find((r) => r.pt === pt)?.ok)) confetti(40);
+  if (pb.cur.every((pt) => pb.results.find((r) => r.pt === pt)?.ok)) confetti(40);
   $("#pb-next").textContent = pb.idx < pb.list.length - 1 ? "Problème suivant →" : "Voir le bilan";
   $("#pb-hint").classList.add("hidden");
 }
