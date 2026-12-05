@@ -938,11 +938,25 @@ function registerProblemQuestions() {
 }
 
 /** Ajoute des questions (en écartant les doublons), par documents de 150 questions. */
+// Clé d'une question de quiz : énoncé + propositions (deux questions au même énoncé mais aux réponses
+// différentes, comme Table D.3, restent distinctes).
+const quizKey = (question, choices) => stemKey(question) + "|" + (choices || []).map(stemKey).sort().join("|");
 async function addQuestions(list, sourceId, origin) {
   const seen = new Set(S.questions.map((q) => stemKey(q.question)));
+  // Quiz de l'école : une question peut légitimement apparaître deux fois (ex. LP Q7 et Q10, même texte mais
+  // schémas différents). On n'écarte que ce qui est déjà enregistré pour CE document, en comptant les exemplaires.
+  const have = new Map(), occ = new Map();
+  if (origin === "quiz") for (const q of S.questions) if (q.sourceId === sourceId && q.origin === "quiz") {
+    for (const k of new Set([quizKey(q.question, q.choices), q.fr ? quizKey(q.fr.question, q.fr.choices) : null].filter(Boolean))) have.set(k, (have.get(k) || 0) + 1);
+  }
   const clean = [];
   for (const q of list) {
     const key = stemKey(q.question || "");
+    if (origin === "quiz" && key) {
+      const k = quizKey(q.question, q.choices);
+      occ.set(k, (occ.get(k) || 0) + 1);
+      if (occ.get(k) <= (have.get(k) || 0)) continue; // déjà là
+    }
     const choices = (q.choices || []).map((c) => String(c).trim()).filter(Boolean);
     let answer = Number(q.answer);
     // Si la lettre ne correspond pas au texte de la bonne réponse donné par Claude, on se fie au texte.
@@ -950,8 +964,8 @@ async function addQuestions(list, sourceId, origin) {
       const k = choices.findIndex((c) => loose(c) === loose(q.answerText));
       if (k >= 0) answer = k;
     }
-    if (!key || seen.has(key) || choices.length < 2 || !(answer >= 0 && answer < choices.length)) continue;
-    if (new Set(choices.map(stemKey)).size !== choices.length) continue;
+    if (!key || (origin !== "quiz" && seen.has(key)) || choices.length < 2 || !(answer >= 0 && answer < choices.length)) continue;
+    if (origin !== "quiz" && new Set(choices.map(stemKey)).size !== choices.length) continue;
     seen.add(key);
     clean.push({
       id: rid(), question: String(q.question).trim(), choices, answer,
@@ -1316,7 +1330,7 @@ function generationPrompt(chunk, sourceName, angle, count, focus, existing, lang
   ].filter(Boolean).join("\n");
 }
 
-function extractionPrompt(chunk, sourceName) {
+function extractionPrompt(chunk, sourceName, lookahead = "") {
   return [
     "Voici un extrait d'un quiz d'entraînement de supply chain donné par une école. Recopie TOUTES les questions à choix multiples qu'il contient, sans en inventer aucune.",
     "- Copie MOT POUR MOT l'énoncé et chaque proposition, exactement comme dans le document : mêmes mots, même langue (ne traduis pas), même ponctuation, même ordre des propositions. Ne reformule rien, ne corrige rien, ne raccourcis rien.",
@@ -1332,8 +1346,13 @@ function extractionPrompt(chunk, sourceName) {
     topicsHint(),
     `Réponds uniquement avec un objet JSON de cette forme : {"questions":[{"question":"…","choices":["…","…"],"answer":0,"explanation":"…","topic":"…","difficulty":"moyen","answerGuessed":false,"knownWrong":null,"page":1}],"openSkipped":0}`,
     'Si l\'extrait ne contient aucune question, réponds {"questions":[],"openSkipped":0}.',
+    "- Recopie AUSSI les questions qui se répètent à l'identique (même texte et mêmes propositions) : à l'école, ce sont des questions distinctes (souvent avec un schéma différent).",
+    "- Si le texte indique un score parfait (« Score for this attempt: 22 out of 22 », « 1 / 1 pts ») mais ne montre pas quelle proposition a été choisie, trouve la bonne réponse et mets \"answerGuessed\": true.",
+    "- Une question qui renvoie à un schéma ou une image absente (« diagram below », « illustrated below ») est quand même recopiée telle quelle.",
+    lookahead ? "- Le texte est lu par morceaux : recopie seulement les questions qui COMMENCENT dans la partie principale ; la partie « SUITE » sert seulement à compléter une question coupée à la fin (ses propositions)." : "",
     `\n=== QUIZ : « ${sourceName} » ===\n${chunk}\n=== FIN ===`,
-  ].join("\n");
+    lookahead ? `\n=== SUITE (seulement pour finir une question commencée ci-dessus) ===\n${lookahead}\n=== FIN DE LA SUITE ===` : "",
+  ].filter(Boolean).join("\n");
 }
 
 const SAMPLE_ERRORS = {
@@ -3179,7 +3198,7 @@ async function extractQuiz(sourceId, name, chunks, onStatus) {
   for (let i = 0; i < chunks.length; i++) {
     onStatus?.(`Claude lit le quiz « ${name} » : partie ${i + 1} / ${chunks.length}`);
     try {
-      const data = await SAMPLE.json(extractionPrompt(chunks[i], name), { cache: false });
+      const data = await SAMPLE.json(extractionPrompt(chunks[i], name, chunks[i + 1] ? chunks[i + 1].slice(0, 4000) : ""), { cache: false });
       const list = (Array.isArray(data?.questions) ? data.questions : []).map((q) => ({ ...q, altered: !isVerbatim(q, chunks[i]), ref: checkRef({ page: q.page }, chunks[i]) }));
       lastOpenSkipped += Number(data?.openSkipped) || 0;
       total += await addQuestions(list, sourceId, "quiz");
