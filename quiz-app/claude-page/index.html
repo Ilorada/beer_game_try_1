@@ -941,7 +941,9 @@ function registerProblemQuestions() {
 // Clé d'une question de quiz : énoncé + propositions (deux questions au même énoncé mais aux réponses
 // différentes, comme Table D.3, restent distinctes).
 const quizKey = (question, choices) => stemKey(question) + "|" + (choices || []).map(stemKey).sort().join("|");
+let keysChanged = 0;
 async function addQuestions(list, sourceId, origin) {
+  const keysUpdated = new Set();
   const seen = new Set(S.questions.map((q) => stemKey(q.question)));
   // Quiz de l'école : une question peut légitimement apparaître deux fois (ex. LP Q7 et Q10, même texte mais
   // schémas différents). On n'écarte que ce qui est déjà enregistré pour CE document, en comptant les exemplaires.
@@ -955,7 +957,21 @@ async function addQuestions(list, sourceId, origin) {
     if (origin === "quiz" && key) {
       const k = quizKey(q.question, q.choices);
       occ.set(k, (occ.get(k) || 0) + 1);
-      if (occ.get(k) <= (have.get(k) || 0)) continue; // déjà là
+      if (occ.get(k) <= (have.get(k) || 0)) { // déjà là : on peut seulement améliorer sa bonne réponse
+        if (q.answerGuessed === false && Number.isInteger(Number(q.answer))) {
+          const ex = S.questions.filter((x) => x.sourceId === sourceId && x.origin === "quiz" && (quizKey(x.question, x.choices) === k || (x.fr && quizKey(x.fr.question, x.fr.choices) === k)))[occ.get(k) - 1];
+          const rightText = (q.choices || [])[Number(q.answer)];
+          const pool = ex?.fr && quizKey(ex.fr.question, ex.fr.choices) === k ? ex.fr.choices : ex?.choices;
+          const idx = pool ? pool.findIndex((c) => stemKey(c) === stemKey(rightText || "")) : -1;
+          if (ex && !ex.userKey && idx >= 0) {
+            if (ex.answer !== idx) { ex.answer = idx; ex.keyFromSchool = true; keysUpdated.add(ex.batchId); keysChanged++; }
+            Object.assign(ex, { guessed: false, disputed: false, verified: true, keyChecked: true, schoolKey: true });
+            keysUpdated.add(ex.batchId);
+          }
+          if (ex && q.ref?.page && !ex.ref?.page) { ex.ref = { ...(ex.ref || {}), page: q.ref.page }; keysUpdated.add(ex.batchId); }
+        }
+        continue;
+      }
     }
     const choices = (q.choices || []).map((c) => String(c).trim()).filter(Boolean);
     let answer = Number(q.answer);
@@ -974,6 +990,10 @@ async function addQuestions(list, sourceId, origin) {
       origin, guessed: !!q.answerGuessed, altered: !!q.altered, ref: q.ref || null,
       knownWrong: Number.isInteger(q.knownWrong) && q.knownWrong !== answer ? q.knownWrong : undefined,
     });
+  }
+  for (const bid of keysUpdated) {
+    const b = S.batches.get(bid);
+    if (b) await write(col("qbatches").doc(bid), "set", { sourceId: b.sourceId, createdAt: b.createdAt, questions: b.questions.map(({ batchId, sourceId, ...rest }) => rest) }).catch(() => {});
   }
   for (let i = 0; i < clean.length; i += 150) {
     const id = "b" + rid();
@@ -3094,7 +3114,7 @@ $("#upload-form").addEventListener("submit", async (e) => {
       let text;
       if (it.photos) text = await readPhotos(it.photos, (m) => (status.textContent = m));
       else if (it.text !== undefined) text = it.text;
-      else if (kind === "problems") { const r = await readProblemFile(it.file, (m) => (status.textContent = `« ${it.name} » : ${m}`)); text = r.text; pageFiles = r.pages; }
+      else if (kind === "problems" || (kind === "quiz" && /\.pdf$/i.test(it.file.name) && SAMPLE)) { const r = await readProblemFile(it.file, (m) => (status.textContent = `« ${it.name} » : ${m}`)); text = r.text; pageFiles = r.pages; }
       else text = await readFile(it.file, (p) => (status.textContent = `Lecture de « ${it.name} » : ${p}`));
       if (kind === "problems") {
         const pname = it.name.replace(/\.[^.]+$/, "");
@@ -3107,7 +3127,12 @@ $("#upload-form").addEventListener("submit", async (e) => {
       const chunks = chunkText(text);
       status.textContent = `Enregistrement de « ${it.name} »…`;
       for (let n = 0; n < chunks.length; n++) await write(col("chunks").doc(`${sourceId}-${n}`), "set", { sourceId, n, text: chunks[n] });
-      const src = { name: it.name, kind, media: it.photos ? "photos" : "", chars: text.length, chunkCount: chunks.length, createdAt: Date.now(), themeId: $("#up-theme").value || "" };
+      let pageImgs;
+      if (kind === "quiz" && pageFiles.length && ASSETS) {
+        pageImgs = {};
+        for (let i = 0; i < pageFiles.length; i++) { status.textContent = `Enregistrement de la page ${i + 1} sur ${pageFiles.length}…`; try { pageImgs[i + 1] = (await ASSETS.upload(await normalizeImage(pageFiles[i]), { type: "image/jpeg" })).id; } catch (err) { if (err?.code === "quota_or_state") break; } }
+      }
+      const src = { ...(pageImgs ? { pageImgs } : {}), name: it.name, kind, media: it.photos ? "photos" : "", chars: text.length, chunkCount: chunks.length, createdAt: Date.now(), themeId: $("#up-theme").value || "" };
       await write(col("sources").doc(sourceId), "set", src);
       S.sources.push({ id: sourceId, ...src });
       const parsed = parseQuizText(text, it.name.replace(/\.[^.]+$/, ""));
@@ -3235,6 +3260,7 @@ function renderSources() {
       <select class="small" data-setkind="${s.id}" aria-label="Type de ${esc(s.name)}" style="width:auto"><option value="course" ${s.kind === "course" || !s.kind ? "selected" : ""}>Cours</option><option value="book" ${s.kind === "book" ? "selected" : ""}>Livre</option><option value="quiz" ${s.kind === "quiz" ? "selected" : ""}>Quiz</option></select>
       <select class="small" data-settheme="${s.id}" aria-label="Thème de ${esc(s.name)}" style="width:auto;max-width:220px">${themeOptions(s.themeId || "")}</select>
       ${s.kind === "quiz" && n ? `<button type="button" class="small primary" data-redoquiz="${s.id}">Refaire ce quiz</button>` : ""}
+      ${s.kind === "quiz" && SAMPLE ? `<label class="small btn" style="padding:5px 11px;font-size:14px" title="Le PDF de ce quiz imprimé depuis Canvas (Ctrl+P, Enregistrer au format PDF)">Ajouter le PDF corrigé<input type="file" accept=".pdf,image/*" multiple data-quizpdf="${s.id}" hidden></label>` : ""}
       ${s.kind === "quiz" ? `<button type="button" class="small" data-reextract="${s.id}">Relire avec Claude</button>` : ""}
       ${n ? `<button type="button" class="small" data-delqs="${s.id}">Supprimer ses ${fr(n)} questions</button>` : ""}
       <button type="button" class="small" data-delsrc="${s.id}">Supprimer le document</button></div>`;
@@ -3282,6 +3308,44 @@ $("#themes-list").addEventListener("submit", (e) => {
   renderSources();
 });
 $("#sources-list").addEventListener("change", async (e) => {
+  const qp = e.target.dataset.quizpdf;
+  if (qp) {
+    const src = S.sources.find((x) => x.id === qp);
+    const files = [...e.target.files];
+    e.target.value = "";
+    if (!files.length) return;
+    const status = $("#upload-status"), log = $("#upload-log");
+    const before = S.questions.filter((q) => q.sourceId === qp).length;
+    keysChanged = 0;
+    try {
+      let text = "", pages = [];
+      for (const f of files) {
+        const r = await readProblemFile(f, (m) => (status.textContent = `« ${src.name} » : ${m}`));
+        const off = pages.length;
+        text += "\n\n" + r.text.replace(/\[\[Page (\d+)\]\]/g, (_, n) => `[[Page ${Number(n) + off}]]`);
+        pages.push(...r.pages);
+      }
+      // Images des pages, pour les questions avec un schéma.
+      if (ASSETS && pages.length) {
+        const imgs = {};
+        for (let i = 0; i < pages.length; i++) {
+          status.textContent = `Enregistrement de la page ${i + 1} sur ${pages.length}…`;
+          try { imgs[i + 1] = (await ASSETS.upload(await normalizeImage(pages[i]), { type: "image/jpeg" })).id; } catch (err) { if (err?.code === "quota_or_state") break; }
+        }
+        src.pageImgs = imgs;
+        write(col("sources").doc(qp), "update", { pageImgs: imgs }).catch(() => {});
+      }
+      await extractQuiz(qp, src.name, chunkText(text), (m) => (status.textContent = m));
+      const added = S.questions.filter((q) => q.sourceId === qp).length - before;
+      logTo(log, `✔ « ${src.name} » : ${added} question(s) ajoutée(s), ${keysChanged} bonne(s) réponse(s) corrigée(s) d'après tes réponses notées.`, "good");
+      toast(`« ${src.name} » mis à jour : ${added} question(s) ajoutée(s), ${keysChanged} réponse(s) corrigée(s).`);
+    } catch (err) {
+      logTo(log, `✘ ${src.name} : ${err.message || SAMPLE_ERRORS[err.code] || err.code}`, "bad");
+    }
+    status.textContent = "";
+    renderSources();
+    return;
+  }
   const kid = e.target.dataset.setkind;
   if (kid) {
     const src = S.sources.find((x) => x.id === kid);
@@ -3574,7 +3638,7 @@ function renderQuestion() {
     if (q.origin === "problem" && !v.fr) { $("#q-text").innerHTML = statementHTML(v.question); markScrollTables(); }
     else $("#q-text").textContent = v.question;
     $("#q-text").classList.toggle("is-problem", q.origin === "problem");
-    $("#q-orig").innerHTML = q.origin === "problem" ? origPagesHTML(q.pageImgs, q.page) : "";
+    $("#q-orig").innerHTML = q.origin === "problem" ? origPagesHTML(q.pageImgs, q.page) : q.ref?.page ? origPagesHTML(srcOf(q)?.pageImgs, q.ref.page) : "";
     paintLangSwitches();
     if (S.prog.showFr && !q.fr) {
       translateThenRefresh(q);
