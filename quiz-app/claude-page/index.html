@@ -276,6 +276,7 @@ button.chip { border-radius: 99px; padding: 5px 12px; font-size: 14px; backgroun
 .word .w-en { font: 600 20px var(--font-display); }
 .word .w-fr { font-weight: 800; color: var(--c, var(--violet)); }
 
+.qimg { margin: 10px 0; } .qimg img { max-width: min(100%, 520px); max-height: 360px; border-radius: 10px; background: #fff; border: 1px solid #e5e5e5; padding: 6px; display: block; }
 .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
 .theme-card { background: var(--surface); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; border-left: 7px solid var(--c, var(--teal)); }
 .theme-card h3 { color: var(--c); }
@@ -1083,7 +1084,7 @@ const srcOf = (q) => S.sources.find((x) => x.id === q.sourceId);
 function originPill(q) {
   if (q.origin === "problem") return `<span class="pill amber">Problème type « ${esc(q.pbName)} »${q.ref?.page ? `, p. ${q.ref.page}` : ""}</span>`;
   const src = srcOf(q);
-  const page = q.ref?.page ? `, ${src?.media === "photos" ? "photo" : "p."} ${q.ref.page}` : "";
+  const page = (q.ref?.quizNo ? `, question ${q.ref.quizNo}` : "") + (q.ref?.page ? `, ${src?.media === "photos" ? "photo" : "p."} ${q.ref.page}` : "");
   if (q.origin === "quiz") return `<span class="pill amber">Reprise du quiz${src ? ` « ${esc(src.name)} »` : ""}${page}</span>`;
   if (!src) return `<span class="pill plain">Créée par Claude</span>`;
   return src.kind === "book"
@@ -1823,6 +1824,94 @@ async function applyKnownFixes() {
   }
   if (n) toast(`${n} question(s) de quiz corrigée(s) d'après ton corrigé d'école (value analysis, PCN).`);
 }
+// Corrigé officiel des quiz de l'école (tentatives notées 100 %) : énoncés exacts, bonnes réponses et schémas.
+// Il est déposé dans la base partagée de l'appli ; chaque élève l'applique une fois à sa propre banque.
+const SCHOOL_KEYS = ["schoolkeys/msb255"];
+const QUIZ_THEME_HINT = [[/process strateg/i, /process/i], [/capacity|toc/i, /capacit|constraint|toc/i], [/linear prog/i, /linear|programm|\bLP\b|analytics/i]];
+async function applySchoolKeys() {
+  const done = S.prog.schoolKeys || {};
+  let fixed = 0, added = 0, imgs = 0;
+  for (const path of SCHOOL_KEYS) {
+    const snap = await withTimeout(DB.doc(path).get(), 8000).catch(() => null);
+    const doc = snap?.exists ? snap.data() : null;
+    if (!doc?.entries?.length || done[path] >= doc.v) continue;
+    const touched = new Set();
+    const byQuiz = new Map();
+    for (const e of doc.entries) { if (!byQuiz.has(e.quiz)) byQuiz.set(e.quiz, []); byQuiz.get(e.quiz).push(e); }
+    const used = new Set();
+    const pool = () => S.questions.filter((q) => q.origin === "quiz" && !used.has(q.id));
+    const choiceSet = (cs) => new Set((cs || []).map(stemKey));
+    const score = (q, e) => {
+      const a = stemKey(q.question), b = stemKey(e.question);
+      const af = q.fr ? stemKey(q.fr.question) : "";
+      const sameStem = a === b || af === b || (a.length > 30 && (b.startsWith(a.slice(0, 80)) || a.startsWith(b.slice(0, 80))));
+      if (!sameStem) return 0;
+      const ec = choiceSet(e.choices), qc = choiceSet(q.choices);
+      let inter = 0; for (const c of qc) if (ec.has(c)) inter++;
+      if (inter < Math.min(2, ec.size)) return 0;
+      return 1 + inter / Math.max(ec.size, qc.size);
+    };
+    for (const [name, list] of byQuiz) {
+      const matches = list.map(() => null);
+      // Les questions identiques (LP Q7 et Q10) sont attribuées dans l'ordre de la banque.
+      list.forEach((e, i) => {
+        let best = null, bs = 0;
+        for (const q of pool()) { const s = score(q, e); if (s > bs) { bs = s; best = q; } }
+        if (best) { used.add(best.id); matches[i] = best; }
+      });
+      const srcCount = new Map();
+      for (const q of matches) if (q) srcCount.set(q.sourceId, (srcCount.get(q.sourceId) || 0) + 1);
+      let sourceId = [...srcCount].sort((x, y) => y[1] - x[1])[0]?.[0];
+      const fresh = [];
+      list.forEach((e, i) => {
+        const base = { question: e.question, choices: e.choices.slice(), answer: e.answer, origin: "quiz", guessed: false, disputed: false, verified: true, keyChecked: true, langChecked: true, langFixed: true, schoolKey: true, userKey: true };
+        const q = matches[i];
+        if (q) {
+          const targets = new Set([q, S.batches.get(q.batchId)?.questions.find((x) => x.id === q.id)]);
+          const wrongBefore = stemKey(q.choices[q.answer] || "") !== stemKey(e.choices[e.answer]);
+          const changed = q.answer !== e.answer || stemKey(q.choices[q.answer] || "") !== stemKey(e.choices[e.answer]) || q.question !== e.question || q.choices.join("\n") !== e.choices.join("\n");
+          for (const o of targets) if (o) {
+            const wasRight = stemKey(o.choices[o.answer] || "") === stemKey(e.choices[e.answer]);
+            Object.assign(o, base, { ref: { ...(o.ref || {}), quizNo: e.n } });
+            if (e.img) o.img = e.img;
+            if (e.explanation) o.explanation = e.explanation;
+            else if (!wasRight) o.explanation = `Correct answer from your graded school quiz (${name}, question ${e.n}, scored 100 %): ${e.choices[e.answer]}`;
+            if (changed) delete o.fr;
+            delete o.knownWrong; delete o.altered;
+          }
+          if (wrongBefore) fixed++;
+          if (e.img) imgs++;
+          touched.add(q.batchId);
+        } else fresh.push({ id: rid(), ...base, explanation: e.explanation || "", topic: name.replace(/^Q\d+\s*/, ""), difficulty: "moyen", ref: { quizNo: e.n }, ...(e.img ? { img: e.img } : {}) });
+      });
+      if (fresh.length) {
+        if (!sourceId) {
+          const hint = QUIZ_THEME_HINT.find(([re]) => re.test(name));
+          const th = hint ? S.themes.find((t) => hint[1].test(t.name)) : null;
+          const src = { name, kind: "quiz", media: "", chars: 0, chunkCount: 0, createdAt: Date.now(), themeId: th?.id || "" };
+          sourceId = "s" + rid();
+          await write(col("sources").doc(sourceId), "set", src);
+          S.sources.push({ id: sourceId, ...src });
+        }
+        const id = "b" + rid();
+        const body = { sourceId, createdAt: Date.now(), questions: fresh };
+        await write(col("qbatches").doc(id), "set", body);
+        S.batches.set(id, { id, ...structuredClone(body) });
+        added += fresh.length; imgs += fresh.filter((q) => q.img).length;
+      }
+    }
+    for (const bid of touched) {
+      const b = S.batches.get(bid);
+      if (b) await write(col("qbatches").doc(bid), "set", { sourceId: b.sourceId, createdAt: b.createdAt, questions: b.questions.map(({ batchId, sourceId, ...rest }) => rest) }).catch(() => {});
+    }
+    reindex();
+    done[path] = doc.v;
+    S.prog.schoolKeys = done;
+    await write(col("misc").doc("progress"), "set", S.prog).catch(() => {});
+    toast(`Corrigé de tes quiz d'école appliqué : ${doc.entries.length} questions vérifiées (${fixed} corrigée${fixed > 1 ? "s" : ""}, ${added} ajoutée${added > 1 ? "s" : ""}, ${imgs} schéma${imgs > 1 ? "s" : ""}).`);
+  }
+}
+const qImgHTML = (q) => (q?.img ? `<figure class="qimg"><img src="/_blob/${esc(q.img)}" alt="Schéma de la question"></figure>` : "");
 function rerenderAfterKey() {
   if ($("#view-quiz").classList.contains("active")) refreshFeedback();
   else if ($("#view-result").classList.contains("active") && lastResult) renderResult(lastResult, true);
@@ -3638,7 +3727,7 @@ function renderQuestion() {
     if (q.origin === "problem" && !v.fr) { $("#q-text").innerHTML = statementHTML(v.question); markScrollTables(); }
     else $("#q-text").textContent = v.question;
     $("#q-text").classList.toggle("is-problem", q.origin === "problem");
-    $("#q-orig").innerHTML = q.origin === "problem" ? origPagesHTML(q.pageImgs, q.page) : q.ref?.page ? origPagesHTML(srcOf(q)?.pageImgs, q.ref.page) : "";
+    $("#q-orig").innerHTML = qImgHTML(q) + (q.origin === "problem" ? origPagesHTML(q.pageImgs, q.page) : q.ref?.page ? origPagesHTML(srcOf(q)?.pageImgs, q.ref.page) : "");
     paintLangSwitches();
     if (S.prog.showFr && !q.fr) {
       translateThenRefresh(q);
@@ -3766,7 +3855,7 @@ function renderResult(a, keepScroll = false) {
     <div class="stack" id="corrs">${details.map((d, i) => `
       <div class="panel corr ${d.ok ? "ok" : "wrong"}">
         <div class="qhead"><strong>Q${i + 1}</strong>${originPill(d.q)}${topicPill(d.q.topic)}${flags.has(d.q.id) ? '<span class="pill amber">à revoir</span>' : ""}<span class="pill ${d.ok ? "good" : "bad"} push">${d.ok ? "Juste" : d.it.a === null ? "Sans réponse" : "Faux"}</span></div>
-        ${d.q.origin === "problem" && !shown(d.q).fr ? `<div class="qtext is-problem">${statementHTML(shown(d.q).question)}</div>` : `<p><strong>${esc(shown(d.q).question)}</strong>${trLink(d.q)}</p>`}${d.q.origin === "problem" ? origPagesHTML(d.q.pageImgs, d.q.page) : ""}
+        ${d.q.origin === "problem" && !shown(d.q).fr ? `<div class="qtext is-problem">${statementHTML(shown(d.q).question)}</div>` : `<p><strong>${esc(shown(d.q).question)}</strong>${trLink(d.q)}</p>${qImgHTML(d.q)}`}${d.q.origin === "problem" ? origPagesHTML(d.q.pageImgs, d.q.page) : ""}
         <ul class="opts">${d.it.o.map((orig, j) => `<li class="${j === d.right ? "right" : j === d.it.a ? "wrong" : ""}"><b>${LETTERS[j]}</b><span>${esc(shown(d.q).choices[orig])}</span></li>`).join("")}</ul>
         ${shown(d.q).explanation ? `<p class="expl">${esc(shown(d.q).explanation)}</p>` : ""}
         ${refHTML(d.q)}${keyFixHTML(d.q, d.it.o)}
@@ -3818,7 +3907,7 @@ function renderBank(reset) {
     return `<div class="panel" data-q="${q.id}">
       <div class="qhead">${themePill(themeOfQ(q))}${topicPill(q.topic)}<span class="pill plain">${esc(q.difficulty)}</span>${originPill(q)}${q.disputed ? '<span class="pill bad">réponse discutable</span>' : q.guessed ? '<span class="pill amber">réponse pas encore vérifiée</span>' : ""}${q.altered ? '<span class="pill bad">texte différent du quiz ?</span>' : ""}
         ${s[0] ? `<small>${s[0]} fois vue, ${s[1]} erreur${s[1] > 1 ? "s" : ""} en cours</small>` : ""}<button type="button" class="small push" data-delq="${q.id}">Supprimer</button></div>
-      <p><strong>${esc(shown(q).question)}</strong>${trLink(q)}</p>
+      <p><strong>${esc(shown(q).question)}</strong>${trLink(q)}</p>${qImgHTML(q)}
       <ul class="opts">${shown(q).choices.map((c, j) => `<li class="${j === q.answer ? "right" : ""}"><b>${LETTERS[j]}</b><span>${esc(c)}</span></li>`).join("")}</ul>
       ${shown(q).explanation ? `<p class="expl">${esc(shown(q).explanation)}</p>` : ""}${refHTML(q)}${keyFixHTML(q)}</div>`;
   }).join(""));
@@ -3924,6 +4013,7 @@ $("#history").addEventListener("click", (e) => { const id = e.target.dataset.ope
     await loadAll();
     await loadProblems().catch(() => {});
     await applyKnownFixes().catch(() => {});
+    await applySchoolKeys().catch(() => {});
     setNoel(S.prog.noel !== false);
     restoreCountPrefs();
     msg.remove();
