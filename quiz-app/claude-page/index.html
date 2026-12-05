@@ -349,6 +349,7 @@ details.panel > summary { cursor: pointer; list-style-position: outside; margin-
 .qtext.is-problem { font-size: 17px; font-weight: 400; white-space: normal; display: flex; flex-direction: column; gap: 10px; }
 .qtext.is-problem p { margin: 0; white-space: pre-wrap; }
 .qtext.is-problem p:last-child { font-weight: 700; }
+.keyfix { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
 .pb-givens { background: var(--sun-soft); border-radius: 10px; padding: 8px 12px; font-size: 15px; font-variant-numeric: tabular-nums; }
 .pb-sol { white-space: pre-wrap; background: var(--surface); border-radius: 10px; padding: 10px 12px; font-size: 16px; }
 .picked { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -957,6 +958,7 @@ async function addQuestions(list, sourceId, origin) {
       explanation: String(q.explanation || "").trim(), topic: String(q.topic || "Général").trim().slice(0, 60) || "Général",
       difficulty: ["facile", "moyen", "difficile"].includes(q.difficulty) ? q.difficulty : "moyen",
       origin, guessed: !!q.answerGuessed, altered: !!q.altered, ref: q.ref || null,
+      knownWrong: Number.isInteger(q.knownWrong) && q.knownWrong !== answer ? q.knownWrong : undefined,
     });
   }
   for (let i = 0; i < clean.length; i += 150) {
@@ -1321,12 +1323,14 @@ function extractionPrompt(chunk, sourceName) {
     "- Seule exception : recolle les mots coupés par un retour à la ligne ou un tiret de fin de ligne dus à la mise en page.",
     "- N'inclus pas la lettre ou le numéro devant chaque proposition (« A) », « 1. »…).",
     "- Si la bonne réponse est indiquée dans le document, utilise-la et mets \"answerGuessed\": false.",
+    "- Copie d'écran de quiz corrigé (Canvas, Moodle…) : la proposition choisie est marquée « (sélectionnée) ». Si la question a obtenu tous ses points (ex. « 0.1 / 0.1 pts ») ou porte « Correct », la proposition sélectionnée EST la bonne réponse (\"answerGuessed\": false). Si elle a 0 point ou porte « Incorrect », la proposition sélectionnée est FAUSSE : mets son indice dans « knownWrong » et choisis la bonne parmi les autres (\"answerGuessed\": true).",
     "- Sinon, trouve la bonne réponse avec tes connaissances de supply chain, mets \"answerGuessed\": true et explique ton raisonnement.",
+    "- Les définitions de référence sont celles du manuel du cours : Heizer, Render & Munson, « Operations Management: Sustainability and Supply Chain Management » (ex. value engineering = pendant la conception ; value analysis = pendant la production, quand le produit est un succès ; PCN de Sampson : direct interaction = interaction en personne, surrogate interaction = un participant agit sur les ressources de l'autre sans interaction directe, comme le self-service).",
     "- Une question sans propositions (question ouverte) n'est pas un QCM : ne l'inclus pas et compte-la dans « openSkipped ».",
     "- Écris une courte explication pour chaque question, en français (c'est le seul texte que tu rédiges toi-même).",
     "- Le texte contient des repères « [[Page N]] » : mets dans « page » le numéro du repère qui précède la question (null s'il n'y en a pas).",
     topicsHint(),
-    `Réponds uniquement avec un objet JSON de cette forme : {"questions":[{"question":"…","choices":["…","…"],"answer":0,"explanation":"…","topic":"…","difficulty":"moyen","answerGuessed":false,"page":1}],"openSkipped":0}`,
+    `Réponds uniquement avec un objet JSON de cette forme : {"questions":[{"question":"…","choices":["…","…"],"answer":0,"explanation":"…","topic":"…","difficulty":"moyen","answerGuessed":false,"knownWrong":null,"page":1}],"openSkipped":0}`,
     'Si l\'extrait ne contient aucune question, réponds {"questions":[],"openSkipped":0}.',
     `\n=== QUIZ : « ${sourceName} » ===\n${chunk}\n=== FIN ===`,
   ].join("\n");
@@ -1707,6 +1711,59 @@ document.addEventListener("click", (e) => {
   }
 });
 
+// Liens sous une correction : faire revérifier par Claude, ou donner soi-même la bonne réponse.
+function keyFixHTML(q, order) {
+  const o = order || q.choices.map((_, i) => i);
+  return `<div class="keyfix" data-keyfix="${q.id}" data-order="${o.join(",")}">
+    ${q.userKey ? '<small>Bonne réponse choisie par toi : elle ne sera plus modifiée.</small> ' : ""}
+    ${SAMPLE && !q.userKey ? `<button type="button" class="link" data-dispute="${q.id}">La correction est fausse ?</button>` : ""}
+    <button type="button" class="link" data-iknow="${q.id}">Je connais la bonne réponse</button></div>`;
+}
+document.addEventListener("click", async (e) => {
+  const k = e.target.closest("[data-iknow]");
+  if (k) {
+    const box = k.closest(".keyfix");
+    const q = S.qById.get(box.dataset.keyfix);
+    const order = box.dataset.order.split(",").map(Number);
+    box.innerHTML = `<small>Quelle est la bonne réponse (par exemple d'après le corrigé de ton prof) ?</small><div class="row">${order.map((orig, j) => `<button type="button" class="small" data-setkey="${orig}">${LETTERS[j]}</button>`).join("")}<button type="button" class="link" data-cancelkey>Annuler</button></div>`;
+    return;
+  }
+  if (e.target.closest("[data-cancelkey]")) { rerenderAfterKey(); return; }
+  const sk = e.target.closest("[data-setkey]");
+  if (!sk) return;
+  const q = S.qById.get(sk.closest(".keyfix").dataset.keyfix);
+  if (!q) return;
+  await setUserKey(q, Number(sk.dataset.setkey));
+});
+async function setUserKey(q, ans) {
+  const targets = new Set([q, S.batches.get(q.batchId)?.questions.find((x) => x.id === q.id)]);
+  for (const o of targets) if (o) Object.assign(o, { answer: ans, userKey: true, guessed: false, disputed: false, verified: true, keyChecked: true });
+  toast(`C'est noté : la bonne réponse est « ${q.choices[ans]} ».`);
+  rerenderAfterKey();
+  await saveBatchOf(q).catch(() => {});
+  // Explication réécrite pour correspondre à la bonne réponse.
+  if (SAMPLE && q.origin !== "problem") {
+    try {
+      const r = await SAMPLE.json([
+        "Écris en anglais une explication courte (2 à 3 phrases) de ce QCM de supply chain : pourquoi la bonne réponse indiquée est juste et pourquoi les autres sont fausses. La bonne réponse est imposée par le professeur : ne la conteste pas.",
+        "Les définitions de référence sont celles du manuel Heizer, Render & Munson, Operations Management.",
+        'Réponds uniquement avec un objet JSON : {"explanation":"…"}',
+        "", `Question : ${q.question}`, ...q.choices.map((c, j) => `${j}) ${c}`), `Bonne réponse : ${ans}) ${q.choices[ans]}`,
+      ].join("\n"), { cache: false });
+      if (r?.explanation) {
+        for (const o of targets) if (o) { o.explanation = String(r.explanation); delete o.fr; }
+        await saveBatchOf(q).catch(() => {});
+        rerenderAfterKey();
+      }
+    } catch {}
+  }
+}
+function rerenderAfterKey() {
+  if ($("#view-quiz").classList.contains("active")) refreshFeedback();
+  else if ($("#view-result").classList.contains("active") && lastResult) renderResult(lastResult, true);
+  else if ($("#view-bank").classList.contains("active")) renderBank(true);
+}
+
 // Recalcule la correction affichée après un changement de bonne réponse.
 function refreshFeedback() {
   if (!quiz) return;
@@ -1747,6 +1804,7 @@ document.addEventListener("click", async (e) => {
 // la première fois. Si les deux concordent, la réponse est confirmée ; sinon on garde la
 // solution la plus approfondie et la question est marquée « discutable ».
 async function verifyAnswers(qs, onStatus) {
+  qs = qs.filter((q) => !q.userKey);
   if (!SAMPLE || !qs.length) return { confirmed: 0, changed: 0, disputed: 0 };
   let confirmed = 0, changed = 0, disputed = 0;
   for (let i = 0; i < qs.length; i += 8) {
@@ -1754,16 +1812,17 @@ async function verifyAnswers(qs, onStatus) {
     onStatus?.(`Vérification des réponses : ${Math.min(i + 8, qs.length)} sur ${qs.length}`);
     try {
       const r = await SAMPLE.json([
-        "Tu es un expert en supply chain et logistique. Résous chacun de ces QCM avec rigueur : raisonne soigneusement, fais les calculs si besoin, appuie-toi sur les définitions standards de la discipline (APICS/ASCM, manuels de référence).",
+        "Tu es un expert en supply chain et logistique. Résous chacun de ces QCM avec rigueur : raisonne soigneusement, fais les calculs si besoin, appuie-toi sur les définitions de la discipline.",
+        "Les définitions de référence sont celles du manuel du cours : Heizer, Render & Munson, « Operations Management: Sustainability and Supply Chain Management » (ex. value engineering = pendant la conception ; value analysis = pendant la production, quand le produit est un succès ; PCN de Sampson : direct interaction = interaction en personne, surrogate interaction = un participant agit sur les ressources de l'autre sans interaction directe, comme le self-service).",
         "Pour chaque question, donne l'indice (à partir de 0) de la seule bonne proposition, indique si tu en es certain, et écris une explication en français de 2 à 3 phrases.",
         'Réponds uniquement avec un objet JSON : {"answers":[{"n":0,"answer":0,"certain":true,"explanation":"…"}]}',
         "",
-        part.map((q, n) => `Question ${n} : ${q.question}\n${q.choices.map((c, j) => `  ${j}) ${c}`).join("\n")}`).join("\n\n"),
+        part.map((q, n) => `Question ${n} : ${q.question}\n${q.choices.map((c, j) => `  ${j}) ${c}${j === q.knownWrong ? "   ← réponse notée FAUSSE par le professeur" : ""}`).join("\n")}`).join("\n\n"),
       ].join("\n"), { modelTier: "complex", cache: false });
       for (const a of Array.isArray(r?.answers) ? r.answers : []) {
         const q = part[Number(a.n)];
         const ans = Number(a.answer);
-        if (!q || !(ans >= 0 && ans < q.choices.length)) continue;
+        if (!q || !(ans >= 0 && ans < q.choices.length) || ans === q.knownWrong) continue;
         const prev = q.answer;
         const target = S.batches.get(q.batchId)?.questions.find((x) => x.id === q.id) || q;
         for (const o of new Set([q, target])) {
@@ -2791,6 +2850,7 @@ async function checkAnswerKeys(qs, onStatus) {
     let r;
     try {
       r = await SAMPLE.json([
+        "Les définitions de référence sont celles du manuel du cours : Heizer, Render & Munson, « Operations Management: Sustainability and Supply Chain Management » (ex. value engineering = pendant la conception ; value analysis = pendant la production, quand le produit est un succès ; PCN de Sampson : direct interaction = interaction en personne, surrogate interaction = un participant agit sur les ressources de l'autre sans interaction directe, comme le self-service).",
         "Pour chacun de ces QCM, lis l'explication (refais le calcul s'il y en a un) et indique l'indice (à partir de 0) de la proposition que l'explication démontre être la bonne. Ignore les mentions de position (« first choice »…), regarde le contenu.",
         "Si l'explication ne permet pas de trancher, mets null.",
         'Réponds uniquement avec un objet JSON : {"items":[{"n":0,"supported":2}]}',
@@ -2835,7 +2895,7 @@ function startBgFill() {
     }
     if (!keyChecked) {
       keyChecked = true;
-      const todo = S.questions.filter((q) => q.origin === "ia" && !q.keyChecked && q.explanation);
+      const todo = S.questions.filter((q) => q.origin === "ia" && !q.keyChecked && !q.userKey && q.explanation);
       if (todo.length) {
         $("#bg-pill").classList.remove("hidden");
         const n = await checkAnswerKeys(todo, (m) => ($("#bg-text").textContent = m));
@@ -3069,6 +3129,7 @@ async function readPhotos(files, onStatus) {
       "Recopie MOT POUR MOT tout le texte visible sur cette photo d'une page de cours ou de quiz de supply chain.",
       "- Garde la langue d'origine, les titres, la numérotation des questions et les lettres des propositions (A), B)…), une ligne par proposition.",
       "- Si une proposition est cochée, entourée ou surlignée comme bonne réponse, ajoute « (cochée) » à la fin de sa ligne. Si un corrigé est écrit, recopie-le (« Réponse : B »).",
+      "- Copie d'écran d'un quiz corrigé en ligne (Canvas, Moodle…) : recopie la note de chaque question (ex. « 0.1 / 0.1 pts », « 0 / 0.1 pts ») et les mentions « Correct » / « Incorrect » / « Correct answer », et ajoute « (sélectionnée) » à la fin de la proposition dont le bouton radio est rempli. N'ajoute pas « (cochée) » pour un simple bouton sélectionné.",
       "- Recopie chaque TABLEAU en Markdown, en gardant toutes ses colonnes et toutes ses cellules dans le bon ordre : une ligne d'en-tête « | A | B | C | », puis une ligne « | … | » par ligne du tableau (laisse une cellule vide « |  | » si elle est vide). Un tableau coupé en bas de page reste un tableau.",
       "- Recopie le texte des schémas ligne par ligne.",
       "- N'ajoute aucun commentaire. Si la photo ne contient pas de texte lisible, réponds seulement : (illisible).",
@@ -3487,7 +3548,7 @@ function renderQuestion() {
     if (fb) {
       box.className = "feedback " + (fb.ok ? "good" : "bad");
       box.innerHTML = `<strong>${fb.ok ? cheer() : `Pas tout à fait : la bonne réponse était ${LETTERS[fb.right]}`}</strong>${v.explanation ? `<span>${esc(v.explanation)}</span>` : ""}${q.disputed ? '<small>Question ambiguë : deux vérifications de Claude n\'ont pas donné la même réponse. En cas de doute, pose ta question ci-dessous.</small>' : ""}`;
-      box.insertAdjacentHTML("beforeend", refHTML(q) + (SAMPLE ? `<div><button type="button" class="link" data-dispute="${q.id}">La correction est fausse ?</button></div>` : ""));
+      box.insertAdjacentHTML("beforeend", refHTML(q) + keyFixHTML(q, it.o));
       $("#q-ask").innerHTML = askBox(q.id, it.o[chosen]);
       $("#q-ask").classList.remove("hidden");
     } else { box.className = "feedback hidden"; $("#q-ask").classList.add("hidden"); }
@@ -3599,7 +3660,7 @@ function renderResult(a, keepScroll = false) {
         ${d.q.origin === "problem" && !shown(d.q).fr ? `<div class="qtext is-problem">${statementHTML(shown(d.q).question)}</div>` : `<p><strong>${esc(shown(d.q).question)}</strong>${trLink(d.q)}</p>`}${d.q.origin === "problem" ? origPagesHTML(d.q.pageImgs, d.q.page) : ""}
         <ul class="opts">${d.it.o.map((orig, j) => `<li class="${j === d.right ? "right" : j === d.it.a ? "wrong" : ""}"><b>${LETTERS[j]}</b><span>${esc(shown(d.q).choices[orig])}</span></li>`).join("")}</ul>
         ${shown(d.q).explanation ? `<p class="expl">${esc(shown(d.q).explanation)}</p>` : ""}
-        ${refHTML(d.q)}${SAMPLE ? `<div><button type="button" class="link" data-dispute="${d.q.id}">La correction est fausse ?</button></div>` : ""}
+        ${refHTML(d.q)}${keyFixHTML(d.q, d.it.o)}
         <div data-askslot="${d.q.id}" data-choice="${d.it.a === null ? "" : d.it.o[d.it.a]}"><button type="button" class="chip" data-openask>Je ne comprends pas : poser une question</button></div>
       </div>`).join("")}</div>`;
   setView("result");
@@ -3650,7 +3711,7 @@ function renderBank(reset) {
         ${s[0] ? `<small>${s[0]} fois vue, ${s[1]} erreur${s[1] > 1 ? "s" : ""} en cours</small>` : ""}<button type="button" class="small push" data-delq="${q.id}">Supprimer</button></div>
       <p><strong>${esc(shown(q).question)}</strong>${trLink(q)}</p>
       <ul class="opts">${shown(q).choices.map((c, j) => `<li class="${j === q.answer ? "right" : ""}"><b>${LETTERS[j]}</b><span>${esc(c)}</span></li>`).join("")}</ul>
-      ${shown(q).explanation ? `<p class="expl">${esc(shown(q).explanation)}</p>` : ""}${refHTML(q)}</div>`;
+      ${shown(q).explanation ? `<p class="expl">${esc(shown(q).explanation)}</p>` : ""}${refHTML(q)}${keyFixHTML(q)}</div>`;
   }).join(""));
   bankShown += page.length;
   $("#bank-more").classList.toggle("hidden", bankShown >= list.length);
