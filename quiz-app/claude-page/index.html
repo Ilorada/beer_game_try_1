@@ -1758,6 +1758,32 @@ async function setUserKey(q, ans) {
     } catch {}
   }
 }
+// Corrections confirmées par le corrigé du quiz de l'école (signalées par l'élève, captures à l'appui).
+const KNOWN_FIXES = [
+  { q: /value analysis takes place/i, a: /during the production process when it is clear/i,
+    expl: "Value analysis takes place during the production process, once it is clear that the new product is a success: it looks for ways to improve the product or lower its cost. Value engineering, by contrast, happens during design, before production." },
+  { q: /process-chain-network|PCN/i, q2: /sandwich|buffet/i, a: /surrogate/i,
+    expl: "In Sampson's PCN analysis, surrogate (substitute) interaction is when one participant acts on another participant's resources without direct, person-to-person interaction, as in self-service: the customer uses the restaurant's buffet. Direct interaction requires both participants to interact in person." },
+];
+async function applyKnownFixes() {
+  let n = 0;
+  const touched = new Set();
+  for (const q of S.questions) {
+    if (q.userKey) continue;
+    const f = KNOWN_FIXES.find((f) => f.q.test(q.question) && (!f.q2 || f.q2.test(q.question)));
+    if (!f) continue;
+    const k = q.choices.findIndex((c) => f.a.test(c));
+    if (k < 0) continue;
+    Object.assign(q, { answer: k, userKey: true, guessed: false, disputed: false, verified: true, keyChecked: true, explanation: f.expl });
+    delete q.fr;
+    touched.add(q.batchId); n++;
+  }
+  for (const bid of touched) {
+    const b = S.batches.get(bid);
+    if (b) await write(col("qbatches").doc(bid), "set", { sourceId: b.sourceId, createdAt: b.createdAt, questions: b.questions.map(({ batchId, sourceId, ...rest }) => rest) }).catch(() => {});
+  }
+  if (n) toast(`${n} question(s) de quiz corrigée(s) d'après ton corrigé d'école (value analysis, PCN).`);
+}
 function rerenderAfterKey() {
   if ($("#view-quiz").classList.contains("active")) refreshFeedback();
   else if ($("#view-result").classList.contains("active") && lastResult) renderResult(lastResult, true);
@@ -3814,6 +3840,7 @@ $("#history").addEventListener("click", (e) => { const id = e.target.dataset.ope
     ROOT = db.doc(`data/users/${uid}/app`);
     await loadAll();
     await loadProblems().catch(() => {});
+    await applyKnownFixes().catch(() => {});
     setNoel(S.prog.noel !== false);
     restoreCountPrefs();
     msg.remove();
