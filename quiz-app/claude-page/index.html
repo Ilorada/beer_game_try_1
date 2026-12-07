@@ -276,6 +276,7 @@ button.chip { border-radius: 99px; padding: 5px 12px; font-size: 14px; backgroun
 .word .w-en { font: 600 20px var(--font-display); }
 .word .w-fr { font-weight: 800; color: var(--c, var(--violet)); }
 
+.qctx { display: block; font-size: 16px; font-weight: 400; line-height: 1.5; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
 .qimg { margin: 10px 0; } .qimg img { max-width: min(100%, 520px); max-height: 360px; border-radius: 10px; background: #fff; border: 1px solid #e5e5e5; padding: 6px; display: block; }
 .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
 .theme-card { background: var(--surface); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; border-left: 7px solid var(--c, var(--teal)); }
@@ -1838,18 +1839,19 @@ async function applySchoolKeys() {
     const touched = new Set();
     const byQuiz = new Map();
     for (const e of doc.entries) { if (!byQuiz.has(e.quiz)) byQuiz.set(e.quiz, []); byQuiz.get(e.quiz).push(e); }
-    const used = new Set();
+    const used = new Set(), dupes = [];
     const pool = () => S.questions.filter((q) => q.origin === "quiz" && !used.has(q.id));
     const choiceSet = (cs) => new Set((cs || []).map(stemKey));
     const score = (q, e) => {
       const a = stemKey(q.question), b = stemKey(e.question);
       const af = q.fr ? stemKey(q.fr.question) : "";
-      const sameStem = a === b || af === b || (a.length > 30 && (b.startsWith(a.slice(0, 80)) || a.startsWith(b.slice(0, 80))));
+      const exact = a === b || af === b;
+      const sameStem = exact || (a.length > 30 && (b.startsWith(a.slice(0, 80)) || a.startsWith(b.slice(0, 80)) || b.endsWith(a) || b.includes(a)));
       if (!sameStem) return 0;
       const ec = choiceSet(e.choices), qc = choiceSet(q.choices);
       let inter = 0; for (const c of qc) if (ec.has(c)) inter++;
       if (inter < Math.min(2, ec.size)) return 0;
-      return 1 + inter / Math.max(ec.size, qc.size);
+      return (exact ? 2 : 1) + inter / Math.max(ec.size, qc.size);
     };
     for (const [name, list] of byQuiz) {
       const matches = list.map(() => null);
@@ -1859,6 +1861,15 @@ async function applySchoolKeys() {
         for (const q of pool()) { const s = score(q, e); if (s > bs) { bs = s; best = q; } }
         if (best) { used.add(best.id); matches[i] = best; }
       });
+      for (const q of pool()) {
+        const i = list.findIndex((e) => score(q, e) > 0 && [...choiceSet(q.choices)].every((c) => choiceSet(e.choices).has(c)));
+        if (i < 0) continue;
+        used.add(q.id); dupes.push(q.id);
+        // L'historique (vues, erreurs) du doublon passe à la question gardée.
+        const keep = matches[i], st = S.stats[q.id];
+        if (keep && st) { const t = (S.stats[keep.id] ||= [0, 0]); t[0] += st[0]; t[1] += st[1]; dirtyShards.add(shardOf(keep.id)); }
+      }
+      if (dupes.length) flushStats();
       const srcCount = new Map();
       for (const q of matches) if (q) srcCount.set(q.sourceId, (srcCount.get(q.sourceId) || 0) + 1);
       let sourceId = [...srcCount].sort((x, y) => y[1] - x[1])[0]?.[0];
@@ -1905,11 +1916,18 @@ async function applySchoolKeys() {
       if (b) await write(col("qbatches").doc(bid), "set", { sourceId: b.sourceId, createdAt: b.createdAt, questions: b.questions.map(({ batchId, sourceId, ...rest }) => rest) }).catch(() => {});
     }
     reindex();
+    if (dupes.length) await deleteQuestions(dupes).catch(() => {});
     done[path] = doc.v;
     S.prog.schoolKeys = done;
     await write(col("misc").doc("progress"), "set", S.prog).catch(() => {});
-    toast(`Corrigé de tes quiz d'école appliqué : ${doc.entries.length} questions vérifiées (${fixed} corrigée${fixed > 1 ? "s" : ""}, ${added} ajoutée${added > 1 ? "s" : ""}, ${imgs} schéma${imgs > 1 ? "s" : ""}).`);
+    toast(`Corrigé de tes quiz d'école appliqué : ${doc.entries.length} questions vérifiées (${fixed} corrigée${fixed > 1 ? "s" : ""}, ${added} ajoutée${added > 1 ? "s" : ""}, ${imgs} schéma${imgs > 1 ? "s" : ""}${dupes.length ? `, ${dupes.length} doublon${dupes.length > 1 ? "s" : ""} retiré${dupes.length > 1 ? "s" : ""}` : ""}).`);
   }
+}
+// « Table D.3 + données » puis, après une ligne vide, la question : le contexte est affiché en texte normal.
+function quizTextHTML(t) {
+  const i = String(t).lastIndexOf("\n\n");
+  if (i < 0) return esc(t);
+  return `<span class="qctx">${esc(t.slice(0, i))}</span>${esc(t.slice(i + 2))}`;
 }
 const qImgHTML = (q) => (q?.img ? `<figure class="qimg"><img src="/_blob/${esc(q.img)}" alt="Schéma de la question"></figure>` : "");
 function rerenderAfterKey() {
@@ -3725,7 +3743,7 @@ function renderQuestion() {
     $("#qcard").className = "qcard " + topicClass(q.topic);
     $("#q-meta").innerHTML = `${themePill(themeOfQ(q))}${topicPill(q.topic)}<span class="pill plain">${esc(q.difficulty)}</span>${originPill(q)}${v.fr ? '<span class="pill c-violet">traduit en français</span>' : ""}`;
     if (q.origin === "problem" && !v.fr) { $("#q-text").innerHTML = statementHTML(v.question); markScrollTables(); }
-    else $("#q-text").textContent = v.question;
+    else $("#q-text").innerHTML = quizTextHTML(v.question);
     $("#q-text").classList.toggle("is-problem", q.origin === "problem");
     $("#q-orig").innerHTML = qImgHTML(q) + (q.origin === "problem" ? origPagesHTML(q.pageImgs, q.page) : q.ref?.page ? origPagesHTML(srcOf(q)?.pageImgs, q.ref.page) : "");
     paintLangSwitches();
@@ -3855,7 +3873,7 @@ function renderResult(a, keepScroll = false) {
     <div class="stack" id="corrs">${details.map((d, i) => `
       <div class="panel corr ${d.ok ? "ok" : "wrong"}">
         <div class="qhead"><strong>Q${i + 1}</strong>${originPill(d.q)}${topicPill(d.q.topic)}${flags.has(d.q.id) ? '<span class="pill amber">à revoir</span>' : ""}<span class="pill ${d.ok ? "good" : "bad"} push">${d.ok ? "Juste" : d.it.a === null ? "Sans réponse" : "Faux"}</span></div>
-        ${d.q.origin === "problem" && !shown(d.q).fr ? `<div class="qtext is-problem">${statementHTML(shown(d.q).question)}</div>` : `<p><strong>${esc(shown(d.q).question)}</strong>${trLink(d.q)}</p>${qImgHTML(d.q)}`}${d.q.origin === "problem" ? origPagesHTML(d.q.pageImgs, d.q.page) : ""}
+        ${d.q.origin === "problem" && !shown(d.q).fr ? `<div class="qtext is-problem">${statementHTML(shown(d.q).question)}</div>` : `<p><strong>${quizTextHTML(shown(d.q).question)}</strong>${trLink(d.q)}</p>${qImgHTML(d.q)}`}${d.q.origin === "problem" ? origPagesHTML(d.q.pageImgs, d.q.page) : ""}
         <ul class="opts">${d.it.o.map((orig, j) => `<li class="${j === d.right ? "right" : j === d.it.a ? "wrong" : ""}"><b>${LETTERS[j]}</b><span>${esc(shown(d.q).choices[orig])}</span></li>`).join("")}</ul>
         ${shown(d.q).explanation ? `<p class="expl">${esc(shown(d.q).explanation)}</p>` : ""}
         ${refHTML(d.q)}${keyFixHTML(d.q, d.it.o)}
@@ -3907,7 +3925,7 @@ function renderBank(reset) {
     return `<div class="panel" data-q="${q.id}">
       <div class="qhead">${themePill(themeOfQ(q))}${topicPill(q.topic)}<span class="pill plain">${esc(q.difficulty)}</span>${originPill(q)}${q.disputed ? '<span class="pill bad">réponse discutable</span>' : q.guessed ? '<span class="pill amber">réponse pas encore vérifiée</span>' : ""}${q.altered ? '<span class="pill bad">texte différent du quiz ?</span>' : ""}
         ${s[0] ? `<small>${s[0]} fois vue, ${s[1]} erreur${s[1] > 1 ? "s" : ""} en cours</small>` : ""}<button type="button" class="small push" data-delq="${q.id}">Supprimer</button></div>
-      <p><strong>${esc(shown(q).question)}</strong>${trLink(q)}</p>${qImgHTML(q)}
+      <p><strong>${quizTextHTML(shown(q).question)}</strong>${trLink(q)}</p>${qImgHTML(q)}
       <ul class="opts">${shown(q).choices.map((c, j) => `<li class="${j === q.answer ? "right" : ""}"><b>${LETTERS[j]}</b><span>${esc(c)}</span></li>`).join("")}</ul>
       ${shown(q).explanation ? `<p class="expl">${esc(shown(q).explanation)}</p>` : ""}${refHTML(q)}${keyFixHTML(q)}</div>`;
   }).join(""));
