@@ -1877,7 +1877,7 @@ async function applyKnownFixes() {
 }
 // Corrigé officiel des quiz de l'école (tentatives notées 100 %) : énoncés exacts, bonnes réponses et schémas.
 // Il est déposé dans la base partagée de l'appli ; chaque élève l'applique une fois à sa propre banque.
-const SCHOOL_KEYS = ["schoolkeys/msb255", "schoolkeys/final"];
+const SCHOOL_KEYS = ["schoolkeys/msb255", "schoolkeys/final", "schoolkeys/finalpb"];
 const QUIZ_THEME_HINT = [[/process strateg/i, /process/i], [/capacity|toc/i, /capacit|constraint|toc/i], [/linear prog/i, /linear|programm|\bLP\b|analytics/i],
   [/intro to om/i, /intro|productiv|operations and/i], [/om strateg/i, /\b(om|operations) strateg|global/i], [/product and service design/i, /design|product/i], [/forecast/i, /forecast|prévision/i],
   [/inventory/i, /inventor|stock/i], [/aggregate|s&op/i, /aggregate|s&op|agrég/i], [/schedul/i, /schedul|ordonnanc/i], [/quality/i, /quality|qualité/i]];
@@ -1888,6 +1888,7 @@ async function applySchoolKeys() {
     const snap = await withTimeout(DB.doc(path).get(), 8000).catch(() => null);
     const doc = snap?.exists ? snap.data() : null;
     if (doc?.problems) FINAL_PB = doc.problems;
+    if (doc?.problemsData) FINAL_PB_DOC = { id: "final", name: "Révision finale (PDF du prof)", themeId: "", virtual: true, createdAt: 0, items: doc.problemsData.map((it) => ({ ...it, selfContained: true })) };
     if (!doc?.entries?.length || done[path] >= doc.v) continue;
     const touched = new Set();
     const byQuiz = new Map();
@@ -2180,7 +2181,7 @@ async function loadProblems() {
   S.problems = snap.docs.map((d) => ({ id: d.id, ...structuredClone(d.data()) })).sort((a, b) => a.createdAt - b.createdAt);
   registerProblemQuestions();
 }
-const saveProblemDoc = (d) => write(col("problems").doc(d.id), "set", { name: d.name, themeId: d.themeId || "", createdAt: d.createdAt, items: d.items });
+const saveProblemDoc = (d) => d.virtual ? Promise.resolve() : write(col("problems").doc(d.id), "set", { name: d.name, themeId: d.themeId || "", createdAt: d.createdAt, items: d.items });
 
 // Lecture des nombres tapés : « 1 234,5 », « 1,234.5 », « 12 % », « $90,000 »…
 function parseNum(str) {
@@ -2488,6 +2489,7 @@ function linkedProblems(it, depth = 0, seen = new Set()) {
   return [...new Map(out.map((x) => [x.id, x])).values()];
 }
 function linkedHTML(it) {
+  if (it.selfContained) return "";
   return linkedProblems(it).map((o) => `<details class="linked" open><summary>Énoncé du ${esc(o.statement.match(/^\s*Problem\s+\S+/i)?.[0] || "problème lié")} (ses données servent ici)</summary>
     <div class="linked-body">${statementHTML(o.statement)}${o.parts.length ? `<ul class="linked-q">${o.parts.map((pt) => `<li>${esc(pt.prompt)}</li>`).join("")}</ul>` : ""}</div></details>`).join("");
 }
@@ -2614,7 +2616,7 @@ async function renderProblem() {
   $("#pb-meta").innerHTML = `${themePill(doc.themeId)}<span class="pill amber">Problème type « ${esc(doc.name)} »${it.page ? `, p. ${it.page}` : ""}</span>`;
   $("#pb-orig").innerHTML = origPagesHTML(doc.pageImgs, it.page);
   const lk = linkedHTML(it);
-  $("#pb-statement").innerHTML = lk + (lk ? '<span class="pb-own-title">Le problème à résoudre</span>' : "") + statementHTML(it.statement);
+  $("#pb-statement").innerHTML = lk + (lk ? '<span class="pb-own-title">Le problème à résoudre</span>' : "") + statementHTML(it.statement) + qImgHTML(it);
   markScrollTables();
   $("#pb-parts").innerHTML = pb.cur.map((pt, k) => {
     const mode = partMode(pt);
@@ -2833,7 +2835,7 @@ $("#errors-btn").addEventListener("click", () => startQuiz("review", 20, []));
 $("#allquiz-btn").addEventListener("click", () => redoSchoolQuizzes({}));
 $("#final-q-btn").addEventListener("click", () => startFinalQuiz());
 $("#final-pb-btn").addEventListener("click", () => startFinalProblems());
-let FINAL_PB = [];
+let FINAL_PB = [], FINAL_PB_DOC = null;
 function startFinalQuiz() {
   const qs = shuffle(S.questions.filter((q) => q.finalRev));
   if (!qs.length) return toast("Les questions des quiz du prof ne sont pas encore chargées : recharge la page.", true);
@@ -2844,6 +2846,7 @@ function startFinalQuiz() {
 }
 const itemNum = (it) => probNum(it.statement) || (String(it.title || "").match(/([A-Z]?\d+\.\d+)/i) || [])[1]?.toUpperCase() || "";
 function finalProblemList() {
+  if (FINAL_PB_DOC) return { found: FINAL_PB_DOC.items.map((it) => ({ doc: FINAL_PB_DOC, it })), missing: [] };
   const found = [], missing = [];
   for (const f of FINAL_PB) {
     let hit = null;
