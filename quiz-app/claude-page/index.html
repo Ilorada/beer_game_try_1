@@ -277,6 +277,15 @@ button.chip { border-radius: 99px; padding: 5px 12px; font-size: 14px; backgroun
 .word .w-fr { font-weight: 800; color: var(--c, var(--violet)); }
 
 .qctx { display: block; font-size: 16px; font-weight: 400; line-height: 1.5; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.final-box { background: linear-gradient(135deg, #fff7e0, #e9f7ef); border: 2px solid #f5b400; border-radius: 18px; padding: 16px 18px; margin: 14px 0 6px; }
+.fiche { margin-top: 12px; background: #fff; border-radius: 12px; padding: 10px 14px; }
+.fiche summary { cursor: pointer; }
+.fiche-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 18px; margin-top: 8px; }
+.fiche-grid h4 { margin: 6px 0; }
+.fiche-grid li { margin-bottom: 6px; line-height: 1.45; }
+@media (max-width: 760px) { .fiche-grid { grid-template-columns: 1fr; } }
+.qtab { font-weight: 400; font-size: 16px; display: flex; flex-direction: column; gap: 10px; margin: 6px 0; }
+.qtab p { margin: 0; }
 .qimg { margin: 10px 0; } .qimg img { max-width: min(100%, 520px); max-height: 360px; border-radius: 10px; background: #fff; border: 1px solid #e5e5e5; padding: 6px; display: block; }
 .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
 .theme-card { background: var(--surface); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; border-left: 7px solid var(--c, var(--teal)); }
@@ -476,6 +485,47 @@ dialog .row { justify-content: flex-end; margin-top: 16px; }
       <strong>Pour commencer : ajoute tes cours, ton livre et tes quiz.</strong>
       <span>Range-les par thème. Claude prépare ensuite les questions tout seul : tu n'as plus qu'à réviser.</span>
       <div><button type="button" class="primary" data-goto="sources"><svg><use href="#i-doc"/></svg>Ajouter mes cours</button></div>
+    </div>
+
+    <div class="final-box" id="final-box">
+      <h2 style="margin-top:0">🎄 Révision finale</h2>
+      <p class="hint">Les questions des quiz du prof (Past Exam Practice 1 et 2, PQ1 à PQ12), dans le désordre, puis un problème type par notion.</p>
+      <div class="theme-picks">
+        <div class="theme-pick c-teal"><strong>1. Toutes les questions des quiz</strong><small id="final-q-info">Toutes mélangées, avec la correction tout de suite.</small><div class="tp-btns"><button type="button" class="small tp-main" id="final-q-btn">Commencer →</button></div></div>
+        <div class="theme-pick c-orange"><strong>2. Un problème par notion</strong><small id="final-pb-info">Le plus complet de chaque notion, faisable à la calculatrice simple.</small><div class="tp-btns"><button type="button" class="small tp-main" id="final-pb-btn">Commencer →</button></div></div>
+      </div>
+      <details class="fiche"><summary><strong>Fiche : ce qu'il faut savoir par cœur</strong> (formules non fournies à l'examen)</summary>
+        <div class="fiche-grid">
+          <div><h4>À savoir par cœur</h4>
+          <ul>
+            <li><b>Productivité</b> = output ÷ input. Multifacteur = output ÷ (main-d'œuvre + matières + énergie + capital, tout en $). Variation = (nouvelle − ancienne) ÷ ancienne.</li>
+            <li><b>Utilisation</b> = production réelle ÷ capacité <i>théorique</i> (design). <b>Efficacité</b> = production réelle ÷ capacité <i>effective</i>. Production prévue = capacité effective × efficacité.</li>
+            <li><b>Goulot</b> = étape au temps par unité le plus long (temps ÷ nombre de machines en parallèle). <b>Capacité du système</b> = 1 ÷ temps du goulot. <b>Temps de traversée</b> = somme des temps sur le chemin le plus long.</li>
+            <li><b>Seuil de rentabilité</b> : Q = F ÷ (P − V) ; en $ = F ÷ (1 − V/P). Multiproduit : F ÷ Σ[(1 − V/P) × part des ventes].</li>
+            <li><b>Point de bascule</b> entre deux options : F₁ + V₁·Q = F₂ + V₂·Q → Q = (F₂ − F₁) ÷ (V₁ − V₂).</li>
+            <li><b>Erreurs de prévision</b> : erreur = réel − prévision. MAD = moyenne des |erreurs|. MSE = moyenne des erreurs². MAPE = moyenne des |erreur| ÷ réel × 100. Tracking signal = somme des erreurs ÷ MAD (positif = on prévoit trop bas).</li>
+            <li><b>Moyenne mobile</b> = moyenne des n dernières périodes ; pondérée = Σ(poids × valeur) ÷ Σ poids. <b>Indice saisonnier</b> = moyenne de la saison ÷ moyenne de toutes les saisons.</li>
+            <li><b>Cycle time</b> (équilibrage de ligne) = temps disponible ÷ production demandée. Nb minimal de postes = Σ temps des tâches ÷ cycle time (arrondi au-dessus). Efficacité = Σ temps ÷ (nb de postes × cycle time).</li>
+            <li><b>Pondération des facteurs</b> (localisation, fournisseurs) : Σ(poids × note) pour chaque option, on prend la plus haute.</li>
+            <li><b>Centre de gravité</b> : x = Σ(x·charge) ÷ Σ charge ; y = Σ(y·charge) ÷ Σ charge.</li>
+            <li><b>Valeur monétaire espérée</b> = Σ(probabilité × gain) ; on prend la meilleure.</li>
+            <li><b>Ordonnancement</b> : FCFS (ordre d'arrivée), SPT (le plus court d'abord : minimise le temps moyen), EDD (date due la plus proche), CR = temps restant avant la date due ÷ temps de travail restant (le plus petit d'abord). Temps moyen d'écoulement = Σ dates de fin ÷ nb de tâches ; retard = max(0, fin − date due). Johnson (2 machines) : le plus petit temps ; si sur la machine 1 → au début, si sur la machine 2 → à la fin. Affectation : méthode hongroise.</li>
+            <li><b>ABC</b> : valeur annuelle = demande × coût unitaire ; A ≈ 70–80 % de la valeur pour ≈ 15–20 % des articles.</li>
+            <li><b>Cartes de contrôle</b> : x̄ et R (variables), p (proportion de défauts), c (nombre de défauts). Hors contrôle = point hors des limites.</li>
+            <li><b>Capabilité</b> : Cp = (USL − LSL) ÷ 6σ ; Cpk = min(USL − μ, μ − LSL) ÷ 3σ ; capable si ≥ 1,33 (ou ≥ 1 selon l'énoncé).</li>
+            <li><b>Newsvendor</b> : niveau de service = Cs ÷ (Cs + Co), avec Cs = prix − coût et Co = coût − valeur de récupération.</li>
+          </ul></div>
+          <div><h4>Fourni à l'examen (savoir s'en servir)</h4>
+          <ul>
+            <li>Lissage exponentiel : F<sub>t</sub> = F<sub>t−1</sub> + α(A<sub>t−1</sub> − F<sub>t−1</sub>) ; α grand = réagit vite.</li>
+            <li>Régression linéaire : y = a + bx (a = ordonnée à l'origine, b = pente) ; r² = part de la variation expliquée.</li>
+            <li>EOQ = √(2DS ÷ H) ; coût total = (D/Q)·S + (Q/2)·H (+ P·D avec remises).</li>
+            <li>Point de commande : ROP = d × L + SS ; SS = Z × σ<sub>dLT</sub> (σ<sub>dLT</sub> = σ<sub>d</sub> × √L).</li>
+            <li>Localisation : pondération des facteurs, centre de gravité, analyse coût-volume.</li>
+            <li>Coût-quantité : coût total = F + V × Q pour chaque option, et le point de bascule.</li>
+          </ul></div>
+        </div>
+      </details>
     </div>
     <h2>Que veux-tu faire ?</h2>
     <div class="count-row">
@@ -1827,19 +1877,22 @@ async function applyKnownFixes() {
 }
 // Corrigé officiel des quiz de l'école (tentatives notées 100 %) : énoncés exacts, bonnes réponses et schémas.
 // Il est déposé dans la base partagée de l'appli ; chaque élève l'applique une fois à sa propre banque.
-const SCHOOL_KEYS = ["schoolkeys/msb255"];
-const QUIZ_THEME_HINT = [[/process strateg/i, /process/i], [/capacity|toc/i, /capacit|constraint|toc/i], [/linear prog/i, /linear|programm|\bLP\b|analytics/i]];
+const SCHOOL_KEYS = ["schoolkeys/msb255", "schoolkeys/final"];
+const QUIZ_THEME_HINT = [[/process strateg/i, /process/i], [/capacity|toc/i, /capacit|constraint|toc/i], [/linear prog/i, /linear|programm|\bLP\b|analytics/i],
+  [/intro to om/i, /intro|productiv|operations and/i], [/om strateg/i, /\b(om|operations) strateg|global/i], [/product and service design/i, /design|product/i], [/forecast/i, /forecast|prévision/i],
+  [/inventory/i, /inventor|stock/i], [/aggregate|s&op/i, /aggregate|s&op|agrég/i], [/schedul/i, /schedul|ordonnanc/i], [/quality/i, /quality|qualité/i]];
 async function applySchoolKeys() {
   const done = S.prog.schoolKeys || {};
   let fixed = 0, added = 0, imgs = 0;
   for (const path of SCHOOL_KEYS) {
     const snap = await withTimeout(DB.doc(path).get(), 8000).catch(() => null);
     const doc = snap?.exists ? snap.data() : null;
+    if (doc?.problems) FINAL_PB = doc.problems;
     if (!doc?.entries?.length || done[path] >= doc.v) continue;
     const touched = new Set();
     const byQuiz = new Map();
     for (const e of doc.entries) { if (!byQuiz.has(e.quiz)) byQuiz.set(e.quiz, []); byQuiz.get(e.quiz).push(e); }
-    const used = new Set(), dupes = [];
+    const used = new Set(), dupes = [], matchOf = new Map();
     const pool = () => S.questions.filter((q) => q.origin === "quiz" && !used.has(q.id));
     const choiceSet = (cs) => new Set((cs || []).map(stemKey));
     const score = (q, e) => {
@@ -1861,15 +1914,7 @@ async function applySchoolKeys() {
         for (const q of pool()) { const s = score(q, e); if (s > bs) { bs = s; best = q; } }
         if (best) { used.add(best.id); matches[i] = best; }
       });
-      for (const q of pool()) {
-        const i = list.findIndex((e) => score(q, e) > 0 && [...choiceSet(q.choices)].every((c) => choiceSet(e.choices).has(c)));
-        if (i < 0) continue;
-        used.add(q.id); dupes.push(q.id);
-        // L'historique (vues, erreurs) du doublon passe à la question gardée.
-        const keep = matches[i], st = S.stats[q.id];
-        if (keep && st) { const t = (S.stats[keep.id] ||= [0, 0]); t[0] += st[0]; t[1] += st[1]; dirtyShards.add(shardOf(keep.id)); }
-      }
-      if (dupes.length) flushStats();
+      list.forEach((e, i) => { if (matches[i]) matchOf.set(e, matches[i]); });
       const srcCount = new Map();
       for (const q of matches) if (q) srcCount.set(q.sourceId, (srcCount.get(q.sourceId) || 0) + 1);
       let sourceId = [...srcCount].sort((x, y) => y[1] - x[1])[0]?.[0];
@@ -1884,6 +1929,7 @@ async function applySchoolKeys() {
           for (const o of targets) if (o) {
             const wasRight = stemKey(o.choices[o.answer] || "") === stemKey(e.choices[e.answer]);
             Object.assign(o, base, { ref: { ...(o.ref || {}), quizNo: e.n } });
+            if (doc.final) o.finalRev = true;
             if (e.img) o.img = e.img;
             if (e.explanation) o.explanation = e.explanation;
             else if (!wasRight) o.explanation = `Correct answer from your graded school quiz (${name}, question ${e.n}, scored 100 %): ${e.choices[e.answer]}`;
@@ -1893,7 +1939,7 @@ async function applySchoolKeys() {
           if (wrongBefore) fixed++;
           if (e.img) imgs++;
           touched.add(q.batchId);
-        } else fresh.push({ id: rid(), ...base, explanation: e.explanation || "", topic: name.replace(/^Q\d+\s*/, ""), difficulty: "moyen", ref: { quizNo: e.n }, ...(e.img ? { img: e.img } : {}) });
+        } else fresh.push({ id: rid(), ...base, ...(doc.final ? { finalRev: true } : {}), explanation: e.explanation || "", topic: name.replace(/^P?Q\d+\s*/, ""), difficulty: "moyen", ref: { quizNo: e.n }, ...(e.img ? { img: e.img } : {}) });
       });
       if (fresh.length) {
         if (!sourceId) {
@@ -1911,6 +1957,16 @@ async function applySchoolKeys() {
         added += fresh.length; imgs += fresh.filter((q) => q.img).length;
       }
     }
+    // Une fois toutes les questions du corrigé attribuées, une question de quiz restante identique à l'une d'elles est un doublon.
+    for (const q of pool()) {
+      const e = doc.entries.find((e) => score(q, e) > 0 && [...choiceSet(q.choices)].every((c) => choiceSet(e.choices).has(c)));
+      if (!e) continue;
+      used.add(q.id); dupes.push(q.id);
+      // L'historique (vues, erreurs) du doublon passe à la question gardée.
+      const keep = matchOf.get(e), st = S.stats[q.id];
+      if (keep && st) { const t = (S.stats[keep.id] ||= [0, 0]); t[0] += st[0]; t[1] += st[1]; dirtyShards.add(shardOf(keep.id)); }
+    }
+    if (dupes.length) flushStats();
     for (const bid of touched) {
       const b = S.batches.get(bid);
       if (b) await write(col("qbatches").doc(bid), "set", { sourceId: b.sourceId, createdAt: b.createdAt, questions: b.questions.map(({ batchId, sourceId, ...rest }) => rest) }).catch(() => {});
@@ -1925,6 +1981,7 @@ async function applySchoolKeys() {
 }
 // « Table D.3 + données » puis, après une ligne vide, la question : le contexte est affiché en texte normal.
 function quizTextHTML(t) {
+  if (/^\|/m.test(String(t))) return `<div class="qtab">${statementHTML(String(t))}</div>`;
   const i = String(t).lastIndexOf("\n\n");
   if (i < 0) return esc(t);
   return `<span class="qctx">${esc(t.slice(0, i))}</span>${esc(t.slice(i + 2))}`;
@@ -2388,15 +2445,16 @@ $("#pb-list").addEventListener("click", async (e) => {
 // ----- Lecteur de problèmes -----
 let pb = null, pbTimer = null;
 $("#pb-start").addEventListener("submit", (e) => { e.preventDefault(); startProblems({ themeId: $("#pb-theme").value }); });
-function startProblems({ themeId = "", docId = "" }) {
+function startProblems({ themeId = "", docId = "", items = null }) {
   if (!langChecked) startBgFill();
   let list = [];
-  for (const d of S.problems) if ((!docId || d.id === docId) && (!themeId || d.themeId === themeId)) for (const it of d.items) list.push({ doc: d, it });
+  if (items) list = shuffle(items);
+  else for (const d of S.problems) if ((!docId || d.id === docId) && (!themeId || d.themeId === themeId)) for (const it of d.items) list.push({ doc: d, it });
   if (!list.length) return toast("Aucun problème pour cette sélection.", true);
   // Les moins réussis d'abord, puis au hasard.
   const rate = (x) => x.it.parts.reduce((n, pt) => n + statOf(pt.id)[1] - statOf(pt.id)[0] * 0.01, 0);
-  list = shuffle(list).sort((a, b) => rate(b) - rate(a));
-  const n = $("#pb-count").value === "all" || docId ? list.length : Number($("#pb-count").value);
+  if (!items) list = shuffle(list).sort((a, b) => rate(b) - rate(a));
+  const n = $("#pb-count").value === "all" || docId || items ? list.length : Number($("#pb-count").value);
   const fmt = document.querySelector('input[name="pbfmt"]:checked').value;
   pb = {
     list: list.slice(0, n), idx: 0, timed: document.querySelector('input[name="pbtime"]:checked').value === "on",
@@ -2682,6 +2740,7 @@ function daysToExam() {
   return Math.round((exam - now) / 86400000);
 }
 function renderHome() {
+  paintFinalBox();
   const exams = S.attempts.filter((a) => a.mode === "exam");
   const last = exams[0];
   const lastPct = last ? last.score / last.total : null;
@@ -2772,6 +2831,40 @@ $("#exam-btn").addEventListener("click", () => startFullExam());
 $("#exam-prof-btn").addEventListener("click", () => startProfExam());
 $("#errors-btn").addEventListener("click", () => startQuiz("review", 20, []));
 $("#allquiz-btn").addEventListener("click", () => redoSchoolQuizzes({}));
+$("#final-q-btn").addEventListener("click", () => startFinalQuiz());
+$("#final-pb-btn").addEventListener("click", () => startFinalProblems());
+let FINAL_PB = [];
+function startFinalQuiz() {
+  const qs = shuffle(S.questions.filter((q) => q.finalRev));
+  if (!qs.length) return toast("Les questions des quiz du prof ne sont pas encore chargées : recharge la page.", true);
+  const session = { id: "a" + rid(), mode: "practice", title: "Révision finale · quiz du prof", startedAt: Date.now(), durationSec: null, items: qs.map((q) => ({ q: q.id, o: q.choices.map((_, i) => i) })) };
+  quiz = { session, idx: 0, answers: {}, flags: {}, feedback: {}, finished: false };
+  if (S.prog.showFr) { S.prog.showFr = false; saveProgress(); }
+  S.cur = quiz; saveCur(); openQuiz();
+}
+const itemNum = (it) => probNum(it.statement) || (String(it.title || "").match(/([A-Z]?\d+\.\d+)/i) || [])[1]?.toUpperCase() || "";
+function finalProblemList() {
+  const found = [], missing = [];
+  for (const f of FINAL_PB) {
+    let hit = null;
+    for (const d of S.problems || []) for (const it of d.items) if (!hit && itemNum(it) === f.num) hit = { doc: d, it };
+    if (hit) found.push(hit); else missing.push(f);
+  }
+  return { found, missing };
+}
+function startFinalProblems() {
+  const { found, missing } = finalProblemList();
+  if (!found.length) return toast("Importe d'abord le PDF « MSB255 Selected Textbook Problems » dans l'onglet Problèmes.", true);
+  setView("problems");
+  startProblems({ items: found });
+  if (missing.length) toast(`${missing.length} problème(s) choisi(s) absent(s) de ton onglet Problèmes : ${missing.map((m) => m.num).join(", ")}.`);
+}
+function paintFinalBox() {
+  const n = S.questions.filter((q) => q.finalRev).length;
+  $("#final-q-info").textContent = n ? `${n} questions, toutes mélangées, avec la correction tout de suite.` : "Recharge la page pour charger les questions.";
+  const { found } = finalProblemList();
+  $("#final-pb-info").textContent = FINAL_PB.length ? `${found.length} problèmes, un par notion (${FINAL_PB.map((f) => f.notion).slice(0, 4).join(", ")}…), faisables à la calculatrice simple.` : "Le plus complet de chaque notion.";
+}
 
 /** Thème du jour : celui qui n'a jamais été révisé, sinon celui révisé il y a le plus longtemps. */
 function themeOfTheDay() {
@@ -3744,7 +3837,8 @@ function renderQuestion() {
     $("#q-meta").innerHTML = `${themePill(themeOfQ(q))}${topicPill(q.topic)}<span class="pill plain">${esc(q.difficulty)}</span>${originPill(q)}${v.fr ? '<span class="pill c-violet">traduit en français</span>' : ""}`;
     if (q.origin === "problem" && !v.fr) { $("#q-text").innerHTML = statementHTML(v.question); markScrollTables(); }
     else $("#q-text").innerHTML = quizTextHTML(v.question);
-    $("#q-text").classList.toggle("is-problem", q.origin === "problem");
+    $("#q-text").classList.toggle("is-problem", q.origin === "problem" || /^\|/m.test(v.question));
+    if (/^\|/m.test(v.question)) markScrollTables();
     $("#q-orig").innerHTML = qImgHTML(q) + (q.origin === "problem" ? origPagesHTML(q.pageImgs, q.page) : q.ref?.page ? origPagesHTML(srcOf(q)?.pageImgs, q.ref.page) : "");
     paintLangSwitches();
     if (S.prog.showFr && !q.fr) {
